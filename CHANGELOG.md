@@ -3,6 +3,65 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.59.0 – 2026-11-28
+**Multiple destinations (extends 1.58.0)**
+- Extra destinations are now added with **＋ Add destination**, each with **Browse** like source and destination
+  (instead of a text list).
+- Per destination: own checkbox **Copy the source folder itself** (a folder with the source's name is created in the
+  destination), **on/off** without deleting, **own filters** in addition to the job's, optional name and **⧉ Copy**.
+- Order by **dragging** (or ↑ ↓); choose **one after another or at the same time**.
+- **Status per destination** in the overview and the log (✓/✗); **↻ Only failed destinations** restarts exactly the
+  destinations that failed in the last run.
+- Existing jobs with the text list from 1.58.0 are converted automatically.
+
+**Job groups**
+- New page **🗂 Groups** (overview): several jobs with a shared start, e.g. “All photos”. One after another (optionally
+  stopping on error) or at once, as a dry run, with their own schedule. Start buttons above the job list. New permission
+  `jobs.groups` (template role Operator has it).
+
+**Schedulable restore test**
+- New setting **on its own schedule**: daily, weekly, monthly, quarterly, half-yearly or yearly, with time and weekday or
+  day of month (for longer intervals from a start month). Runs independently of mirroring.
+- **Which files**: random from the whole destination or from a **specific folder** (random or all files in it).
+- **Notification** for the test: like the job, never, only on error, on warning and error, or always.
+
+**Planning and setup**
+- **📆 Week view** on the Schedules page: all fixed start times as a calendar; drag entries to another time or day.
+- **Deletion preview when saving**: if a change to source, destination or filters would delete files in the destination,
+  MirrorSync shows the list with count and size first (can be turned off under Settings → General → Runs). Previously
+  this was only in the folder structure preview.
+- **Setup wizard** for new installations: storage, first job, notification, dry run.
+
+**Integrations**
+- **Start webhooks** (Settings → Webhooks): secret address per job or group to start it from Home Assistant, n8n,
+  Node-RED or curl, without an API key. POST starts it (or dry run, verification, restore test, stop), GET returns the
+  status. Permission `system.webhooks`.
+- **Telegram and Discord bot** (Settings → Bot): start, stop and query jobs and groups via chat (`/status`, `/jobs`,
+  `/run`, `/test`, `/stop`, `/groups`, `/rungroup`, `/queue`). Telegram needs no public address, Discord works as the
+  slash command `/mirrorsync`. Only allowed chats and users. Previously Telegram could only notify. Permission
+  `system.bot`.
+- New settings group **Integrations** (MQTT, webhooks, bot).
+
+**Storage history and backup**
+- **📈 Storage history** (log → Storage history): storage usage of every destination over time as a chart and table,
+  measured manually, after every successful run, daily or weekly.
+- **Automatic backup after every change**: in addition to the schedule, with a short delay (several changes result in
+  one backup). Previously schedule only.
+- **Copy on a destination**: every automatic backup is also uploaded to a storage (e.g. the NAS), with its own number to
+  keep. Previously local in the container only.
+
+**API and MCP**
+- New tools: `list_job_groups`, `create_job_group`, `update_job_group`, `delete_job_group`, `run_job_group`,
+  `stop_job_group`, `run_job_targets`, `preview_deletions`, `get_storage_history`, `measure_storage`, `list_webhooks`,
+  `create_webhook`, `update_webhook`, `delete_webhook`, `get_bot`, `update_bot`.
+- Job fields `extra_targets`, `dests_parallel`, `restore_every`, `restore_time`, `restore_weekday`, `restore_monthday`,
+  `restore_month`, `restore_scope`, `restore_path`, `restore_folder_all`, `restore_notify`, `usage_track`;
+  `update_autobackup` with `on_change`, `delay`, `remote`, `remote_keep`.
+
+**Other**
+- Help and all languages (English, Spanish, French, Italian) updated.
+- Fixed: since 1.58.0 the log page had three duplicate scripts in its header.
+
 ## 1.58.0 – 2026-11-28
 **Live log**
 - The log of a running sync loads new lines without reloading the page. Checkbox **Auto-refresh**: when off, the log

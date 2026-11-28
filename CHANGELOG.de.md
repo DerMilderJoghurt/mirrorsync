@@ -3,6 +3,66 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.59.0 – 2026-11-28
+**Mehrere Ziele (Ausbau von 1.58.0)**
+- Weitere Ziele werden jetzt mit **＋ Ziel hinzufügen** angelegt, jedes mit **Durchsuchen** wie bei Quelle und Ziel
+  (statt einer Textliste).
+- Pro Ziel: eigener Haken **Quellordner selbst mitkopieren** (im Ziel entsteht ein Ordner mit dem Namen der Quelle),
+  **an/aus** ohne Löschen, **eigene Filter** zusätzlich zu denen der Aufgabe, optionaler Name und **⧉ Kopieren**.
+- Reihenfolge per **Ziehen** (oder ↑ ↓); wählbar **nacheinander oder gleichzeitig**.
+- **Status pro Ziel** in der Übersicht und im Log (✓/✗); **↻ Nur fehlgeschlagene Ziele** startet genau die Ziele neu,
+  die beim letzten Lauf fehlgeschlagen sind.
+- Bestehende Aufgaben mit der Textliste aus 1.58.0 werden automatisch übernommen.
+
+**Aufgaben-Gruppen**
+- Neue Seite **🗂 Gruppen** (Übersicht): mehrere Aufgaben mit gemeinsamem Start, z. B. „Alles Fotos“. Nacheinander
+  (optional bei Fehler anhalten) oder gleichzeitig, als Testlauf, mit eigenem Zeitplan. Startknöpfe über der Aufgabenliste.
+  Neues Recht `jobs.groups` (Vorlage-Rolle Operator hat es).
+
+**Wiederherstellungs-Test planbar**
+- Neue Einstellung **nach eigenem Zeitplan**: täglich, wöchentlich, monatlich, vierteljährlich, halbjährlich oder jährlich,
+  mit Uhrzeit und Wochentag bzw. Tag im Monat (bei längeren Abständen ab einem Startmonat). Läuft unabhängig vom Spiegeln.
+- **Welche Dateien**: zufällig aus dem ganzen Ziel oder aus einem **bestimmten Ordner** (zufällige oder alle Dateien darin).
+- **Benachrichtigung** zum Test: wie die Aufgabe, nie, nur bei Fehler, bei Warnung und Fehler oder immer.
+
+**Planen und Einrichten**
+- **📆 Wochenansicht** auf der Seite Zeitpläne: alle festen Startzeiten als Kalender, Einträge per Ziehen auf eine
+  andere Uhrzeit oder einen anderen Tag verschieben.
+- **Lösch-Vorschau beim Speichern**: Würde eine Änderung an Quelle, Ziel oder Filtern Dateien im Ziel löschen, zeigt
+  MirrorSync vorher die Liste mit Anzahl und Größe (abschaltbar unter Einstellungen → Allgemein → Läufe). Bisher gab es
+  das nur in der Vorschau der Ordnerstruktur.
+- **Einrichtungs-Assistent** für neue Installationen: Speicherort, erste Aufgabe, Benachrichtigung, Testlauf.
+
+**Integrationen**
+- **Start-Webhooks** (Einstellungen → Webhooks): geheime Adresse pro Aufgabe oder Gruppe zum Starten aus Home Assistant,
+  n8n, Node-RED oder curl, ohne API-Key. POST startet (oder Testlauf, Prüflauf, Wiederherstellungs-Test, Stopp), GET
+  liefert den Status. Recht `system.webhooks`.
+- **Telegram- und Discord-Bot** (Einstellungen → Bot): Aufgaben und Gruppen per Chat starten, stoppen und abfragen
+  (`/status`, `/jobs`, `/run`, `/test`, `/stop`, `/groups`, `/rungroup`, `/queue`). Telegram ohne öffentliche Adresse,
+  Discord als Slash-Befehl `/mirrorsync`. Nur freigeschaltete Chats und Benutzer. Bisher konnte Telegram nur
+  benachrichtigen. Recht `system.bot`.
+- Neue Einstellungs-Gruppe **Integrationen** (MQTT, Webhooks, Bot).
+
+**Speicherverlauf und Sicherung**
+- **📈 Speicherverlauf** (Log → Speicherverlauf): Speicherverbrauch jedes Ziels über die Zeit als Diagramm und Tabelle,
+  gemessen von Hand, nach jedem erfolgreichen Lauf, täglich oder wöchentlich.
+- **Automatische Sicherung nach jeder Änderung**: zusätzlich zum Zeitplan, mit kurzer Wartezeit (mehrere Änderungen
+  ergeben eine Sicherung). Bisher nur nach Zeitplan.
+- **Kopie auf einem Ziel**: jede automatische Sicherung wird zusätzlich auf einen Speicherort hochgeladen (z. B. das NAS),
+  mit eigener Anzahl zum Behalten. Bisher nur lokal im Container.
+
+**API und MCP**
+- Neue Tools: `list_job_groups`, `create_job_group`, `update_job_group`, `delete_job_group`, `run_job_group`,
+  `stop_job_group`, `run_job_targets`, `preview_deletions`, `get_storage_history`, `measure_storage`, `list_webhooks`,
+  `create_webhook`, `update_webhook`, `delete_webhook`, `get_bot`, `update_bot`.
+- Aufgaben-Felder `extra_targets`, `dests_parallel`, `restore_every`, `restore_time`, `restore_weekday`,
+  `restore_monthday`, `restore_month`, `restore_scope`, `restore_path`, `restore_folder_all`, `restore_notify`,
+  `usage_track`; `update_autobackup` mit `on_change`, `delay`, `remote`, `remote_keep`.
+
+**Sonstiges**
+- Hilfe und alle Sprachen (Englisch, Spanisch, Französisch, Italienisch) ergänzt.
+- Behoben: Auf der Log-Seite standen seit 1.58.0 drei doppelte Skripte im Seitenkopf.
+
 ## 1.58.0 – 2026-11-28
 **Live-Log**
 - Das Log eines laufenden Syncs lädt neue Zeilen nach, ohne die Seite neu zu laden. Kästchen **Auto-Refresh**: aus,

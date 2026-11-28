@@ -12,6 +12,7 @@ _lock = threading.RLock()
 CATEGORIES = {
     "job": "Aufgabe", "schedule": "Zeitplan", "remote": "Speicherort", "user": "Benutzer", "role": "Rolle", "group": "Gruppe",
     "settings": "Einstellungen", "access": "Zugriff (IP)", "login": "Anmeldung", "run": "Lauf", "system": "System", "api": "API-Key", "files": "Dateien",
+    "jobgroup": "Aufgaben-Gruppe", "bot": "Bot",
 }
 
 # Werte, die nie im Klartext ins Log duerfen

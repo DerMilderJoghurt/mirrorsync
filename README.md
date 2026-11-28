@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1 mirroring with a web GUI and schedules
 
-Version **1.58.0** · Changes: [CHANGELOG.md](CHANGELOG.md) · [Deutsche Version](README.de.md)
+Version **1.59.0** · Changes: [CHANGELOG.md](CHANGELOG.md) · [Deutsche Version](README.de.md)
 
 A Docker container that **mirrors folders one-way, 1:1** (like FreeFileSync "Mirror"):
 the destination becomes an exact copy of the source, including deletions. The sync engine is
@@ -56,6 +56,9 @@ Then open `http://<docker-host>:8080` and create the first admin.
 - **Versioning**: deleted/overwritten files go to `<destination>.versions/<date>`, optionally keep only the
   last N versions or at most X days (older ones are removed after each run)
 - **Deletion protection**: the run aborts if more than N files would be deleted
+- **Job groups, start webhooks, Telegram and Discord bot** (since 1.59.0): start several jobs with one click, from Home Assistant/n8n via a link, or via chat
+- **Control multiple destinations individually** (since 1.59.0): on/off, own filters, order by dragging, at the same time or one after another, restart only failed destinations; **storage history** per destination as a chart
+- **Week view** of schedules with drag to move, **deletion preview** before saving, **setup wizard**, schedulable **restore test** and **backup after every change** (also to a destination)
 - **Live log** (since 1.58.0): auto-refresh, "jump to bottom" with a counter of new lines, search with highlighting, errors/warnings only, line colors, line wrap and download as .txt even while running
 - **Compare runs, PDF report, duplicate files** (since 1.58.0): what changed between two runs, run report as PDF, duplicates in source or destination with the possible saving
 - **Detect renames, size filter, multiple destinations** (since 1.58.0): only rename moved files instead of copying them again, skip large or small files, mirror one source into up to 10 further destinations
@@ -85,7 +88,7 @@ Changed files are transferred completely (no delta transfer like rsync).
 
 ## Installation
 The ready-made image is in the GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(for amd64 and arm64, e.g. Raspberry Pi). Tags: `latest` (newest version), `1.58.0` (fixed version),
+(for amd64 and arm64, e.g. Raspberry Pi). Tags: `latest` (newest version), `1.59.0` (fixed version),
 `1.40` (newest patch of this version). The image is only published when the version number changes, so
 update checkers such as Dockhand or Watchtower only report an update when there really is a new version.
 
@@ -306,6 +309,21 @@ In the job under **Verify and protect**:
   the last attempt fails as well.
 - **`.nosync`**: if a source folder contains a file `.nosync`, it is skipped; it stays untouched in the destination
   (on for new jobs).
+
+## New in 1.59.0
+- **Multiple destinations**: ＋ Add destination with Browse, per destination on/off, “Copy the source folder itself”, own
+  filters, ⧉ Copy, order by dragging, one after another or at the same time. Status per destination in the overview,
+  **↻ Only failed destinations** restarts just those.
+- **🗂 Job groups** with a shared start (one after another/at once, dry run, own schedule). Permission `jobs.groups`.
+- **Schedulable restore test**: daily to yearly with time and weekday, random or a specific folder, notification
+  never/on error/on warning/always.
+- **📆 Week view** of schedules with drag to move, **deletion preview when saving**, **setup wizard**.
+- **Start webhooks** (Settings → Webhooks) and **Telegram/Discord bot** (Settings → Bot). Permissions `system.webhooks`,
+  `system.bot`.
+- **📈 Storage history** per destination, **automatic backup after every change** and a copy on a destination.
+- API/MCP: `list_job_groups`, `create_job_group`, `update_job_group`, `delete_job_group`, `run_job_group`, `stop_job_group`,
+  `run_job_targets`, `preview_deletions`, `get_storage_history`, `measure_storage`, `list_webhooks`, `create_webhook`,
+  `update_webhook`, `delete_webhook`, `get_bot`, `update_bot`.
 
 ## New in 1.58.0
 - **Live log**: new lines arrive without reloading. Turn **Auto-refresh** off so the log doesn't jump away while you

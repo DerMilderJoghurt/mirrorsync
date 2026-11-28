@@ -5,6 +5,7 @@ Sync-Motor ist rclone (SMB, WebDAV, SFTP/SSH, FTP, S3, lokale Ordner, ...).
 import base64
 import copy
 import datetime
+import hashlib
 import hmac
 import io
 import ipaddress
@@ -60,6 +61,9 @@ import msgtpl
 import notify
 import passkeys
 import roles
+import jobgroups
+import hooks
+import bot
 import settingsnav
 import users
 from markupsafe import Markup
@@ -564,16 +568,88 @@ def _size_bytes(v):
     return float(m.group(1).replace(",", ".")) * 1024 ** " KMGTP".index(m.group(2).upper() or " ")
 
 
-def extra_dests(job):
-    """Weitere Ziele einer Aufgabe (eine Quelle, mehrere Ziele, seit 1.58.0). Nur beim Spiegeln ohne Verschluesselung."""
-    if is_bisync(job) or job.get("encrypt"):
+MAX_TARGETS = 10
+
+
+def _tid(seen=()):
+    while True:
+        t = "t" + secrets.token_hex(3)
+        if t not in seen:
+            return t
+
+
+def extra_targets(job, raw=False):
+    """Weitere Ziele einer Aufgabe als Liste (seit 1.59.0): [{id, dest, on, incdir, excludes, name}].
+    Aeltere Aufgaben (1.58.0) haben nur den Text extra_dests (ein Ziel je Zeile); der wird hier umgewandelt.
+    raw=True: auch bei Zwei-Wege-Sync oder Verschluesselung (fuer das Formular)."""
+    if not raw and (is_bisync(job) or job.get("encrypt")):
         return []
-    out = []
-    for ln in str(job.get("extra_dests") or "").splitlines():
+    lst = job.get("extra_targets")
+    out, seen = [], set()
+    if isinstance(lst, list):
+        for t in lst:
+            if not isinstance(t, dict) or not str(t.get("dest") or "").strip():
+                continue
+            tid = str(t.get("id") or "")
+            if not re.fullmatch(r"t[0-9a-f]{6}", tid) or tid in seen:
+                tid = _tid(seen)
+            seen.add(tid)
+            out.append({"id": tid, "dest": str(t["dest"]).strip()[:1000], "on": t.get("on", True) is not False,
+                        "incdir": bool(t.get("incdir")), "excludes": str(t.get("excludes") or "").replace("\r\n", "\n").strip()[:4000],
+                        "name": str(t.get("name") or "").strip()[:60]})
+        return out
+    for i, ln in enumerate(str(job.get("extra_dests") or "").splitlines()):
         ln = ln.strip()
-        if ln and not ln.startswith("#") and ln not in out:
-            out.append(ln)
+        if ln and not ln.startswith("#") and ln not in [x["dest"] for x in out]:
+            # Gleiche ID bei jedem Aufruf, damit Status und „nur fehlgeschlagene Ziele“ auch ohne Speichern passen
+            tid = "t" + hashlib.sha1(ln.encode("utf-8")).hexdigest()[:6]
+            out.append({"id": tid, "dest": ln, "on": True, "incdir": bool(job.get("include_source_dir")), "excludes": "", "name": ""})
     return out
+
+
+def extra_dests(job):
+    """Eingeschaltete weitere Ziele als Pfade (effektiv, also mit „Quellordner selbst mitkopieren“)."""
+    return [effective_dest(target_job(job, t)) for t in extra_targets(job) if t["on"]]
+
+
+def target_job(job, t):
+    """Aufgabe so, wie sie fuer ein weiteres Ziel laeuft: anderes Ziel, eigener Haken „Quellordner mitkopieren“,
+    eigene Ausschluesse zusaetzlich zu denen der Aufgabe."""
+    exc = "\n".join(x for x in ((job.get("excludes") or "").strip(), (t.get("excludes") or "").strip()) if x)
+    return dict(job, dest=t["dest"], include_source_dir=bool(t.get("incdir")) and not has_selection(job), excludes=exc,
+                extra_targets=[], extra_dests="")
+
+
+def targets_parallel(job):
+    return bool(job.get("dests_parallel"))
+
+
+def target_label(t):
+    return t.get("name") or t.get("dest") or ""
+
+
+def failed_targets(job):
+    """IDs der Ziele ("main" = Hauptziel), die beim letzten Lauf fehlgeschlagen sind."""
+    st = job.get("dest_status") or {}
+    ids = {"main"} | {t["id"] for t in extra_targets(job) if t["on"]}
+    return [k for k, v in st.items() if k in ids and isinstance(v, dict) and v.get("code") not in (0, None)]
+
+
+def target_status_view(job):
+    """Status je Ziel fuer die Uebersicht: [{id, label, dest, ok, code, time, on}]"""
+    if is_bisync(job):
+        return []
+    tg = extra_targets(job)
+    if not tg:
+        return []
+    st = job.get("dest_status") or {}
+    rows = [{"id": "main", "label": i18n.t("Hauptziel"), "dest": effective_dest(job), "on": True}]
+    rows += [{"id": t["id"], "label": target_label(t), "dest": effective_dest(target_job(job, t)), "on": t["on"]} for t in tg]
+    for r in rows:
+        x = st.get(r["id"]) or {}
+        r.update(code=x.get("code"), time=x.get("time", ""), ok=x.get("code") == 0 if "code" in x else None,
+                 skipped=bool(x.get("skipped")))
+    return rows
 
 
 def all_tags(jobs):
@@ -652,7 +728,7 @@ LOG_DEFAULTS = {"log_keep_runs": "50", "log_keep_days": "30", "log_keep_unit": "
                 "fail_notify": "", "fail_notify_minutes": "15", "audit_keep_days": "365", "update_check": True, "update_interval": "60", "update_notify": False, "update_notify_channels": [],
                 "selfupdate_auto": False, "selfupdate_time": "04:00", "selfupdate_prune": True,
                 "restart_auto": False, "restart_time": "04:30", "restart_days": [6],
-                "max_parallel": "0", "share_max_days": "30", "share_enabled": True, "thumbs": True, "thumbs_max_mb": "20",
+                "max_parallel": "0", "share_max_days": "30", "share_enabled": True, "thumbs": True, "thumbs_max_mb": "20", "save_delete_check": True,
                 "ical_days": "14", "monitor_public": False, "volume_limit_gb": "", "volume_warn_pct": "80", "volume_notify": True, "volume_stop": False}
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
@@ -1021,10 +1097,10 @@ def migrate_logs():
         save_jobs(jobs)
 
 
-def send_notifications(job_id, job, status, duration, dry, log_path, by="", mode="full", extra=None):
+def send_notifications(job_id, job, status, duration, dry, log_path, by="", mode="full", extra=None, force=False):
     settings = load_settings()
     when, eff = notify.effective(settings, job)
-    if not notify.should_send(when, status == "ok"):
+    if not force and not notify.should_send(when, status == "ok"):
         return
     ev = notify.build_event(dict(job, dest=effective_dest(job)), status, duration, dry, log_path, settings, by, mode, extra)
     results = notify.send(eff, ev)
@@ -1074,12 +1150,14 @@ class RunHandle:
 
     def __init__(self):
         self.proc = None
+        self.procs = set()    # seit 1.59.0: mehrere Ziele gleichzeitig
         self.stopped = False
         self._l = threading.Lock()
 
     def set(self, proc):
         with self._l:
             self.proc = proc
+            self.procs.add(proc)
             if self.stopped:
                 try:
                     proc.terminate()
@@ -1089,8 +1167,12 @@ class RunHandle:
     def terminate(self):
         with self._l:
             self.stopped = True
-            if self.proc is not None and self.proc.poll() is None:
-                self.proc.terminate()
+            for p in list(self.procs) + ([self.proc] if self.proc is not None else []):
+                try:
+                    if p.poll() is None:
+                        p.terminate()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def run(self, cmd, out):
         """rclone-Schritt starten und warten. out = offene Datei fuer stdout/stderr."""
@@ -1098,7 +1180,11 @@ class RunHandle:
             return -15
         proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
         self.set(proc)
-        return proc.wait()
+        try:
+            return proc.wait()
+        finally:
+            with self._l:
+                self.procs.discard(proc)
 
 
 VERIFY_WHEN = ("off", "always", "daily", "weekly")
@@ -1164,7 +1250,58 @@ def verify_due(job):
     return not last or time.time() - last > (20 * 3600 if when == "daily" else int(6.5 * 86400))
 
 
-RESTORE_WHEN = ("off", "always", "weekly", "monthly")
+RESTORE_WHEN = ("off", "always", "weekly", "monthly", "schedule")
+RESTORE_EVERY = ("daily", "weekly", "monthly", "quarterly", "halfyear", "yearly")
+RESTORE_NOTIFY = ("job", "never", "fail", "warn", "always")
+RESTORE_DOW = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def restore_sched(job):
+    """Eigener Zeitplan des Wiederherstellungs-Tests (seit 1.59.0): dict mit every, time, weekday, monthday, month."""
+    every = job.get("restore_every") if job.get("restore_every") in RESTORE_EVERY else "weekly"
+    tm = str(job.get("restore_time") or "04:00")
+    if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", tm):
+        tm = "04:00"
+    md = str(job.get("restore_monthday") or "1")
+    md = md if md == "first" or (md.isdigit() and 1 <= int(md) <= 28) else "1"
+    return {"every": every, "time": tm, "weekday": _int(job.get("restore_weekday"), 0, 0, 6), "monthday": md,
+            "month": _int(job.get("restore_month"), 1, 1, 12)}
+
+
+def restore_trigger(job):
+    """CronTrigger fuer den geplanten Wiederherstellungs-Test oder None."""
+    if restore_of(job) != "schedule":
+        return None
+    c = restore_sched(job)
+    h, m = (int(x) for x in c["time"].split(":"))
+    kw = {"hour": h, "minute": m}
+    dow = RESTORE_DOW[c["weekday"]]
+    if c["every"] == "weekly":
+        kw["day_of_week"] = dow
+    elif c["every"] != "daily":
+        kw["day"] = f"1st {dow}" if c["monthday"] == "first" else c["monthday"]
+        step = {"monthly": 1, "quarterly": 3, "halfyear": 6, "yearly": 12}[c["every"]]
+        if step > 1:
+            kw["month"] = ",".join(str(x) for x in sorted({(c["month"] - 1 + k * step) % 12 + 1 for k in range(12 // step)}))
+    try:
+        return CronTrigger(timezone=TZ, **kw)
+    except ValueError:
+        return None
+
+
+def restore_sched_text(job):
+    """z. B. 'jeden Montag 04:00' oder 'vierteljährlich am 1., 04:00 (Jan, Apr, Jul, Okt)'"""
+    if restore_of(job) != "schedule":
+        return ""
+    c = restore_sched(job)
+    wd = i18n.translate(("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")[c["weekday"]])
+    day = i18n.t("am ersten {0}", wd) if c["monthday"] == "first" else i18n.t("am {0}.", c["monthday"])
+    if c["every"] == "daily":
+        return i18n.t("täglich {0}", c["time"])
+    if c["every"] == "weekly":
+        return i18n.t("jeden {0}, {1}", wd, c["time"])
+    names = {"monthly": "monatlich", "quarterly": "vierteljährlich", "halfyear": "halbjährlich", "yearly": "jährlich"}
+    return i18n.translate(names[c["every"]]) + " " + day + ", " + c["time"]
 
 
 def restore_of(job):
@@ -1176,10 +1313,23 @@ def restore_due(job):
     when = restore_of(job)
     if when == "always":
         return True
-    if when == "off":
+    if when in ("off", "schedule"):   # eigener Zeitplan: nicht nach dem Lauf
         return False
     last = monitor._ts((job.get("last_restore") or {}).get("at") or "")
     return not last or time.time() - last > (int(6.5 * 86400) if when == "weekly" else 29 * 86400)
+
+
+def restore_notify_of(job):
+    v = (job or {}).get("restore_notify")
+    return v if v in RESTORE_NOTIFY else "job"
+
+
+def restore_folder(job):
+    """Ordner (relativ zum Ziel) fuer den Wiederherstellungs-Test oder '' = zufaellig aus dem ganzen Ziel."""
+    if job.get("restore_scope") != "folder":
+        return ""
+    p = str(job.get("restore_path") or "").strip().strip("/")
+    return "" if not p or ".." in p.split("/") else p
 
 
 def _rjoin(base, path):
@@ -1209,8 +1359,18 @@ def _restore_test(job, job_id, w, handle):
     dst, src = data_dest(job), job["source"]
     t0 = time.time()
     res = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "checked": 0, "ok": 0, "bad": 0, "skipped": 0, "bytes": 0, "files": []}
+    folder = restore_folder(job)
     w("")
-    w(i18n.t("=== Wiederherstellungs-Test: bis zu {0} zufällige Dateien aus dem Ziel zurückholen und mit der Quelle vergleichen ===", count))
+    if folder:   # seit 1.59.0: nur einen bestimmten Ordner testen
+        res["folder"] = folder
+        if job.get("restore_folder_all"):
+            count = 1000
+            w(i18n.t("=== Wiederherstellungs-Test: alle Dateien aus dem Ordner „{0}“ zurückholen und mit der Quelle vergleichen ===", folder))
+        else:
+            w(i18n.t("=== Wiederherstellungs-Test: bis zu {0} zufällige Dateien aus dem Ordner „{1}“ zurückholen und mit der Quelle vergleichen ===", count, folder))
+        dst, src = _rjoin(dst, folder), _rjoin(src, folder)
+    else:
+        w(i18n.t("=== Wiederherstellungs-Test: bis zu {0} zufällige Dateien aus dem Ziel zurückholen und mit der Quelle vergleichen ===", count))
     work = tempfile.mkdtemp(prefix="restoretest-", dir=os.path.join(LOG_DIR, job_id))
     try:
         lst = os.path.join(work, "list.txt")
@@ -1652,7 +1812,8 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
                     w(i18n.t("=== .nosync: {0} Ordner werden übersprungen: {1} ===", len(dirs), ", ".join(d or "/" for d in dirs[:10]) + (" …" if len(dirs) > 10 else "")))
             else:
                 w(i18n.t("=== .nosync: Suche fehlgeschlagen ({0}), es gelten die Ordner vom letzten Lauf. ===", err.strip()[-200:]))
-        if rc is None and mode in ("full", "livesync") and not dry and not is_bisync(job) and not opts.get("guard_ok"):
+        if rc is None and mode in ("full", "livesync") and not dry and not is_bisync(job) and not opts.get("guard_ok") \
+                and (not opts.get("targets") or "main" in opts["targets"]):
             rc = _precheck(job, job_id, w, handle, mode, opts.get("max_age"), info)
         if rc is None and mode == "verify" and opts.get("restore_only"):
             r = _restore_test(job, job_id, w, handle)
@@ -1666,58 +1827,42 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
             rc = -15 if v["result"] == "stopped" else (0 if v["result"] == "ok" else 1)
             info["no_retry"] = True
         elif rc is None:
-            cmd = cmd_fn(job)
-            w("$ " + " ".join(shlex.quote(c) for c in cmd) + "\n")
-            rc = handle.run(cmd, logf)
-            if rc == 0 and not dry:
-                try:
-                    for line in prune_versions(job):
-                        w(line)
-                except Exception as e:   # Aufraeumen darf den Lauf nicht scheitern lassen
-                    w(f"Versionen aufräumen: {e}")
-            if rc == 0 and full and not dry and verify_due(job):
-                v = _verify(job, job_id, w, handle)
-                if v["result"] != "stopped":
-                    info["verify"] = v
-                if v["result"] in ("diff", "error"):
-                    info["no_retry"] = True
-            if rc == 0 and full and not dry and restore_due(job) and not handle.stopped \
-                    and (info.get("verify") or {}).get("result") in (None, "ok"):
-                r = _restore_test(job, job_id, w, handle)
-                if r["result"] != "stopped":
-                    info["restore"] = r
-                if r["result"] in ("fail", "error"):
-                    info["no_retry"] = True
-            if rc == 0 and full and not dry and job.get("snapshot") in SNAPSHOT_TYPES[1:] and not handle.stopped:
-                name = _snapshot(job, job_id, w)
-                info["snapshot"] = name or False
-                if not name:
-                    info["no_retry"] = True
-            more = extra_dests(job) if cmd_fn and not is_bisync(job) else []
-            if more and not handle.stopped:
-                # Eine Quelle, mehrere Ziele (seit 1.58.0): nacheinander in dasselbe Log, jedes Ziel fuer sich
-                res = [{"dest": effective_dest(job), "code": rc}]
-                for n, d in enumerate(more, 2):
-                    if handle.stopped:
-                        break
-                    jd = dict(job, dest=d)
-                    w("\n" + i18n.t("=== Weiteres Ziel {0} von {1}: {2} ===", n, len(more) + 1, effective_dest(jd)))
-                    c2 = cmd_fn(jd)
-                    w("$ " + " ".join(shlex.quote(c) for c in c2) + "\n")
-                    r2 = handle.run(c2, logf)
-                    if r2 == 0 and not dry:
-                        try:
-                            for line in prune_versions(jd):
-                                w(line)
-                        except Exception as e:  # noqa: BLE001
-                            w(f"Versionen aufräumen: {e}")
-                    res.append({"dest": effective_dest(jd), "code": r2})
-                    if r2 != 0 and rc == 0:
-                        rc = r2
-                info["dests"] = res
-                bad = [x["dest"] for x in res if x["code"] != 0]
-                w(i18n.t("=== Ziele: {0} von {1} erfolgreich{2} ===", len(res) - len(bad), len(res),
-                         (" (" + i18n.t("fehlgeschlagen: {0}", ", ".join(bad)) + ")") if bad else ""))
+            only = [x for x in (opts.get("targets") or []) if x]
+            do_main = not only or "main" in only
+            tg = [t for t in extra_targets(job) if t["on"] and (not only or t["id"] in only)] if cmd_fn and not is_bisync(job) else []
+            if do_main:
+                cmd = cmd_fn(job)
+                w("$ " + " ".join(shlex.quote(c) for c in cmd) + "\n")
+                rc = handle.run(cmd, logf)
+                if rc == 0 and not dry:
+                    try:
+                        for line in prune_versions(job):
+                            w(line)
+                    except Exception as e:   # Aufraeumen darf den Lauf nicht scheitern lassen
+                        w(f"Versionen aufräumen: {e}")
+                if rc == 0 and full and not dry and verify_due(job):
+                    v = _verify(job, job_id, w, handle)
+                    if v["result"] != "stopped":
+                        info["verify"] = v
+                    if v["result"] in ("diff", "error"):
+                        info["no_retry"] = True
+                if rc == 0 and full and not dry and restore_due(job) and not handle.stopped \
+                        and (info.get("verify") or {}).get("result") in (None, "ok"):
+                    r = _restore_test(job, job_id, w, handle)
+                    if r["result"] != "stopped":
+                        info["restore"] = r
+                    if r["result"] in ("fail", "error"):
+                        info["no_retry"] = True
+                if rc == 0 and full and not dry and job.get("snapshot") in SNAPSHOT_TYPES[1:] and not handle.stopped:
+                    name = _snapshot(job, job_id, w)
+                    info["snapshot"] = name or False
+                    if not name:
+                        info["no_retry"] = True
+            else:
+                rc = 0
+                w(i18n.t("=== Nur die fehlgeschlagenen Ziele werden neu gestartet, das Hauptziel bleibt unberührt. ==="))
+            if tg and not handle.stopped:
+                rc = _run_targets(job, tg, cmd_fn, handle, logf, w, dry, rc if do_main else None, info)
     except Exception as e:   # noqa: BLE001  ein Fehler im Ablauf darf die Aufgabe nicht haengen lassen
         w(i18n.t("=== Interner Fehler: {0} ===", f"{type(e).__name__}: {e}"))
         rc = rc if rc not in (None, 0) else 1
@@ -1740,6 +1885,77 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
         except Exception as e:  # noqa: BLE001
             w(f"Wake-on-LAN: {e}")
     _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode, info)
+
+
+def _run_targets(job, tg, cmd_fn, handle, logf, w, dry, main_rc, info):
+    """Weitere Ziele spiegeln (seit 1.58.0, ab 1.59.0 einzeln schaltbar, mit eigenen Filtern und wahlweise gleichzeitig).
+    main_rc = Ergebnis des Hauptziels oder None, wenn es diesmal nicht lief. Liefert den Gesamtcode."""
+    res = [{"id": "main", "dest": effective_dest(job), "code": main_rc}] if main_rc is not None else []
+    par = targets_parallel(job) and len(tg) > 1
+    total = len(tg) + (1 if main_rc is not None else 0)
+
+    def one(n, t, out):
+        jd = target_job(job, t)
+        head = "\n" + i18n.t("=== Weiteres Ziel {0} von {1}: {2} ===", n, total, effective_dest(jd) + (f" ({t['name']})" if t.get("name") else ""))
+        c2 = cmd_fn(jd)
+        out.write(head + "\n$ " + " ".join(shlex.quote(c) for c in c2) + "\n\n")
+        out.flush()
+        r2 = handle.run(c2, out)
+        if r2 == 0 and not dry:
+            try:
+                for line in prune_versions(jd):
+                    out.write(line + "\n")
+            except Exception as e:  # noqa: BLE001
+                out.write(f"Versionen aufräumen: {e}\n")
+        return {"id": t["id"], "dest": effective_dest(jd), "code": r2, "name": t.get("name", "")}
+
+    start = 2 if main_rc is not None else 1
+    if par:
+        w("\n" + i18n.t("=== {0} weitere Ziele gleichzeitig ===", len(tg)))
+        outs, results, threads = [], [None] * len(tg), []
+        for i, t in enumerate(tg):
+            tf = tempfile.NamedTemporaryFile("w+", encoding="utf-8", delete=False, suffix=".log", dir=os.path.dirname(logf.name))
+            outs.append(tf)
+
+            def go(i=i, t=t, tf=tf):
+                try:
+                    results[i] = one(start + i, t, tf)
+                except Exception as e:  # noqa: BLE001
+                    results[i] = {"id": t["id"], "dest": t["dest"], "code": 1, "name": t.get("name", "")}
+                    tf.write(f"{type(e).__name__}: {e}\n")
+            th = threading.Thread(target=go, daemon=True)
+            th.start()
+            threads.append(th)
+        for th in threads:
+            th.join()
+        for tf in outs:   # Logs der Ziele nacheinander ins Lauf-Log, damit sie lesbar bleiben
+            try:
+                tf.flush()
+                tf.seek(0)
+                logf.write(tf.read())
+            except (OSError, ValueError):
+                pass
+            finally:
+                tf.close()
+                try:
+                    os.remove(tf.name)
+                except OSError:
+                    pass
+        res += [r for r in results if r]
+    else:
+        for i, t in enumerate(tg):
+            if handle.stopped:
+                break
+            res.append(one(start + i, t, logf))
+    rc = main_rc if main_rc is not None else 0
+    for x in res:
+        if x["code"] != 0 and rc == 0:
+            rc = x["code"]
+    info["dests"] = res
+    bad = [x["dest"] for x in res if x["code"] != 0]
+    w(i18n.t("=== Ziele: {0} von {1} erfolgreich{2} ===", len(res) - len(bad), len(res),
+             (" (" + i18n.t("fehlgeschlagen: {0}", ", ".join(bad)) + ")") if bad else ""))
+    return rc
 
 
 def _retry_plan(job_id, job, rc, info, mode, dry, log_path, w):
@@ -1909,6 +2125,13 @@ def _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode="full
                 j["retry_pending"] = retry
             else:
                 j.pop("retry_pending", None)
+            if info.get("dests") and not dry and mode == "full":   # Status je Ziel (seit 1.59.0)
+                ds = {k: v for k, v in (j.get("dest_status") or {}).items() if isinstance(v, dict)}
+                now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                for x in info["dests"]:
+                    ds[x.get("id") or "main"] = {"code": x.get("code"), "time": now_s, "dest": x.get("dest", ""), "run": run_id}
+                keep = {"main"} | {t["id"] for t in extra_targets(j)}
+                j["dest_status"] = {k: v for k, v in ds.items() if k in keep}
             if not quiet:
                 entry = {
                     "start": datetime.datetime.fromtimestamp(started).strftime("%Y-%m-%d %H:%M:%S"),
@@ -1996,11 +2219,20 @@ def _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode="full
             extra["pruefung_block"] = (extra.get("pruefung_block") or "") + "\n" + rt
     if info.get("attempt"):
         extra["versuch"] = f"{info['attempt']}/{len(retry_delays(job)) or info['attempt']}"
-    if mode == "verify":
+    if mode == "verify" and info.get("restore_only") and restore_notify_of(job) != "job":
+        rn = restore_notify_of(job)   # eigene Regel fuer den Wiederherstellungs-Test (seit 1.59.0)
+        warn = bool(restore) and (restore.get("result") == "empty" or restore.get("skipped"))
+        if rn == "always" or (rn in ("fail", "warn") and status != "ok") or (rn == "warn" and warn):
+            if warn and status == "ok":
+                extra["pruefung"] = (extra.get("pruefung") or "") + " (" + i18n.t("Warnung", lang=i18n.default_lang) + ")"
+            send_notifications(job_id, job, status, duration, dry, log_path, by, mode, extra, force=True)
+    elif mode == "verify":
         if status != "ok" or not dry:
             send_notifications(job_id, job, status, duration, dry, log_path, by, mode, extra)
     elif not delta or notify_now and status == "fehler":
         send_notifications(job_id, job, status, duration, dry, log_path, by, mode, extra)
+    if mode == "full" and not dry and status == "ok" and usage_due_for(job_id, job):
+        measure_usage_bg(job_id, "nach dem Lauf")   # Speicherverbrauch fuer das Diagramm (seit 1.59.0)
     if (not delta or mode == "livesync") and mode != "verify" and not info.get("solo"):    # Live wie Spiegeln: Folgeaufgaben nach jeder Runde mit Aenderungen
         start_followers(job_id, status, dry, log_path)
     cleanup_logs(job_id)
@@ -2132,14 +2364,14 @@ def _mqtt_push():
 
 
 def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, resync=False, guard_ok=False, retry_attempt=0,
-              solo=False, restore_only=False, _from_queue=False):
+              solo=False, restore_only=False, _from_queue=False, targets=None):
     """Startet einen Job im Hintergrund. False, wenn er schon laeuft (Laeufe ueberlappen nie).
     mode=delta: Live-Lauf, kopiert nur seit dem letzten erfolgreichen Lauf geaenderte Dateien.
     mode=verify: nur pruefen, ob Quelle und Ziel 1:1 gleich sind.
     guard_ok: Loeschwarnung fuer diesen Lauf freigegeben. retry_attempt: Nummer der Wiederholung nach einem Fehler.
     solo: nur diese Aufgabe, Folgeaufgaben der Kette werden danach nicht gestartet (seit 1.56.0)."""
     call = dict(dry_run=dry_run, by=by, mode=mode, manual=manual, resync=resync, guard_ok=guard_ok, retry_attempt=retry_attempt,
-                solo=solo, restore_only=restore_only)
+                solo=solo, restore_only=restore_only, targets=targets)
     with _lock:
         if job_id in _running:
             return False
@@ -2262,7 +2494,12 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
         if mode != "verify" and not retry_attempt:
             cancel_retry(job_id)   # neuer regulaerer Lauf ersetzt einen geplanten Wiederholungsversuch
         opts = {"guard_ok": guard_ok, "retry_attempt": retry_attempt, "max_age": max_age, "solo": solo,
-                "restore_only": bool(restore_only and mode == "verify")}
+                "restore_only": bool(restore_only and mode == "verify"),
+                "targets": [str(x) for x in (targets or []) if x] if mode == "full" else []}
+        if opts["targets"]:
+            logf.write("=== " + i18n.t("Nur diese Ziele: {0}", ", ".join(
+                i18n.t("Hauptziel") if x == "main" else next((target_label(t) for t in extra_targets(job) if t["id"] == x), x)
+                for x in opts["targets"])) + " ===\n")
         if solo:
             logf.write("=== Nur diese Aufgabe: Folgeaufgaben werden danach nicht gestartet. ===\n")
     threading.Thread(target=_pipeline, args=(job_id, job, handle, cmd_fn, logf, time.time(), dry, by, run_id, log_path, mode, opts),
@@ -2389,8 +2626,13 @@ def start_followers(job_id, status, dry, log_path, _seen=None, _notes=None):
 
 
 def schedule_all():
+    chg = scheduler.get_job("_autobackup_change")   # geplante Sicherung nach einer Aenderung behalten (seit 1.59.0)
+    chg_at = chg.next_run_time if chg else None
     for j in scheduler.get_jobs():
         j.remove()
+    if chg_at:
+        scheduler.add_job(run_autobackup, DateTrigger(run_date=chg_at, timezone=TZ), kwargs={"by": "nach Änderung"},
+                          id="_autobackup_change", replace_existing=True, misfire_grace_time=3600)
     scheduler.add_job(resume_expired, IntervalTrigger(minutes=1, timezone=TZ), id="_resume", coalesce=True, max_instances=1)
     scheduler.add_job(window_tick, CronTrigger(second=5, timezone=TZ), id="_window", coalesce=True, max_instances=1)
     scheduler.add_job(maintenance_tick, CronTrigger(second=10, timezone=TZ), id="_maint", coalesce=True, max_instances=1)
@@ -2413,11 +2655,23 @@ def schedule_all():
                               id="_report", misfire_grace_time=3600, coalesce=True, max_instances=1)
         except (ValueError, AttributeError):
             pass
+    for gid, grp in group_store.load().items():   # Gruppen mit eigenem Zeitplan (seit 1.59.0)
+        if grp.get("schedule"):
+            try:
+                scheduler.add_job(group_scheduled, CronTrigger.from_crontab(grp["schedule"], timezone=TZ), args=[gid], id="_grp:" + gid,
+                                  misfire_grace_time=3600, coalesce=True, max_instances=1)
+            except ValueError:
+                pass
     for job_id, job in load_jobs().items():
         if job.get("retry_pending") and job.get("enabled") is not False:
             _schedule_retry(job_id, job["retry_pending"])   # geplante Wiederholung (auch nach einem Neustart)
         if is_paused(job):
             continue
+        rtrig = restore_trigger(job)
+        if rtrig:   # geplanter Wiederherstellungs-Test (seit 1.59.0)
+            scheduler.add_job(start_job, rtrig, args=[job_id], kwargs={"by": "Zeitplan (Wiederherstellungs-Test)", "mode": "verify",
+                                                                       "restore_only": True},
+                              id=job_id + ":restore", misfire_grace_time=3600, coalesce=True, max_instances=1)
         if job.get("enabled") and trigger_of(job) == "live":
             iv = live_interval(job)
             scheduler.add_job(start_job, IntervalTrigger(minutes=iv, timezone=TZ), args=[job_id],
@@ -2601,6 +2855,8 @@ PUBLIC = {"/health", "/login", "/login/2fa", "/setup", "/login/passkey", "/login
           "/manifest.webmanifest", "/sw.js", "/offline"}
 store = users.Store(DB)
 role_store = roles.RoleStore(DB)
+group_store = jobgroups.GroupStore(DB)
+hook_store = hooks.HookStore(DB)
 
 
 def load_groups():
@@ -2759,8 +3015,10 @@ ENDPOINT_PERMS = {
     "access_settings": "system.access", "access_block": "system.access", "access_unblock": "system.access",
     "job_approve": "jobs.approve", "job_hold_dismiss": "jobs.approve", "job_verify": "jobs.run", "job_restoretest": "jobs.run",
     "job_versions": "jobs.restore", "job_versions_restore": "jobs.restore", "job_versions_download": "jobs.restore",
-    "job_usage": "jobs.preview", "stats_page": "jobs.view", "report_send": "notify.edit", "notify_test_all": "notify.edit",
-    "changelog_page": None, "changelog_seen": None, "help_page": None,
+    "job_usage": "jobs.preview", "job_storage": "jobs.logs", "jobgroups_page": "jobs.view", "jobgroup_save": "jobs.groups",
+    "jobgroup_delete": "jobs.groups", "jobgroup_run": "jobs.run", "jobgroup_stop": "jobs.run", "stats_page": "jobs.view", "report_send": "notify.edit", "notify_test_all": "notify.edit",
+    "changelog_page": None, "changelog_seen": None, "help_page": None, "welcome_page": None,
+    "webhooks_settings": "system.webhooks", "bot_settings": "system.bot",
 }
 
 
@@ -2898,8 +3156,8 @@ def auth():
     blocked = _ip_blocked()
     if blocked:
         return blocked
-    if request.path.startswith(("/s/", "/calendar/")):
-        return None   # Freigabelinks und Kalender-Abo: Zugang ueber das Token in der Adresse (seit 1.58.0)
+    if request.path.startswith(("/s/", "/calendar/", "/hook/", "/bot/discord")):
+        return None   # Freigabelinks, Kalender-Abo, Start-Webhooks: Token in der Adresse; Discord: Signatur (seit 1.58.0/1.59.0)
     if request.path.startswith(("/static", "/health/")) or request.path in ("/health", "/favicon.ico", "/metrics"):
         return None   # /health/jobs und /metrics pruefen den Zugriff selbst (API-Key, Sitzung oder freigegeben)
     if request.path.startswith(("/api/v1", "/mcp")):   # REST-API und MCP: API-Key (Bearer)
@@ -3080,6 +3338,7 @@ def audit_add(cat, action, target="", changes=None, detail="", user=None, info=N
                       info=dict(_request_info(), **(info or {})))
     except Exception as e:   # Audit darf nie eine Aktion verhindern
         print(f"Audit-Log nicht schreibbar: {e}", flush=True)
+    autobackup_changed(cat, action)
 
 
 @app.before_request
@@ -3487,6 +3746,8 @@ def health():
 @app.get("/")
 def index():
     jobs = load_jobs()
+    if not jobs and not session.get("wizard_seen") and g.access.has("jobs.create") and not request.args and not list_remotes():
+        return redirect(url_for("welcome_page"))   # neue Installation: einmal den Einrichtungs-Assistenten zeigen (seit 1.59.0)
     settings = load_settings()
     visible = {jid: j for jid, j in jobs.items() if g.access.job_ok(jid, j)}
     children = {}
@@ -3523,11 +3784,13 @@ def index():
                          window_open=(lambda t: t.strftime("%d.%m. %H:%M") if t else "")(timewin.next_open(job.get("window"))) if job.get("window_wait") and job.get("window") else "",
                          live_full_text=live_full_text(job) if trig == "live" else "",
                          direction="bisync" if is_bisync(job) else "mirror", tags=job_tags(job), queued=queue_pos(job_id),
-                         n_dests=len(extra_dests(job)), size_text=size_text(job), **next_start_view(jobs, job_id)))
+                         n_dests=len(extra_dests(job)), size_text=size_text(job), dest_rows=target_status_view(job), restore_text=restore_sched_text(job),
+                         failed_dests=failed_targets(job) if job_id not in _running else [], **next_start_view(jobs, job_id)))
     tag = request.args.get("tag", "").strip()
     if tag:
         rows = [r for r in rows if tag.lower() in [t.lower() for t in r["tags"]]]
-    return render_template("index.html", jobs=rows, auto_refresh=bool(_running) or bool(_queue), tags=all_tags(visible), tag=tag,
+    grps = groups_view(g.access)
+    return render_template("index.html", jobs=rows, auto_refresh=bool(_running) or bool(_queue), tags=all_tags(visible), tag=tag, groups=grps,
                            maint=maintenance_state(settings), queue=queue_view(g.access.job_ok), max_par=max_parallel(settings))
 
 
@@ -4012,13 +4275,15 @@ def cron_text(expr):
 
 
 EMPTY_JOB = dict(name="", source="", dest="", schedule="0 3 * * *", enabled=True, nosync=True, verify="off", verify_method="auto", restore_test="off", restore_files="", restore_max_mb="",
+                 restore_every="weekly", restore_time="04:00", restore_weekday="0", restore_monthday="1", restore_month="1", restore_scope="random",
+                 restore_path="", restore_folder_all=False, restore_notify="job", usage_track="off",
                  delete_guard="", delete_guard_min="10", space_check="off", space_min_gb="", retry="", retry_on="network",
                  dry_run=False, versioning=False, versions_keep="", versions_days="", checksum=False, compare="standard", compare_window="2", speed="normal", max_delete="500", extra_flags="",
                  excludes="", delete_excluded=False, notify_mode="global", notify_when="fail",
                  notify_webhook=False, notify_webhook_url="", notify_smtp=False, notify_smtp_to="",
                  notify_telegram=False, notify_telegram_chat_id="", notify_telegram_token="",
                  encrypt=False, encrypt_names="standard", encrypt_dirnames=True, track_renames="off", priority="normal",
-                 min_size="", max_size="", extra_dests="", tags=[], note="")
+                 min_size="", max_size="", extra_dests="", extra_targets=[], dests_parallel=False, tags=[], note="")
 
 
 def job_notify_from_form(f, old=None):
@@ -4044,9 +4309,10 @@ def job_notify_from_form(f, old=None):
 SCRIPT_FIELDS = ("script_pre", "script_post", "script_host", "script_timeout", "script_pre_fail", "script_post_when",
                  "snapshot", "snapshot_host", "snapshot_target", "snapshot_dir", "snapshot_cmd", "snapshot_keep", "snapshot_sudo",
                  "wol_mac", "wol_broadcast", "wol_port", "wol_wait", "wol_check", "wol_sleep", "wol_sleep_cmd", "wol_sleep_host")
-EXTRA_TEXT = ("verify", "verify_method", "restore_test", "restore_files", "restore_max_mb", "delete_guard", "delete_guard_min", "space_check", "space_min_gb", "retry", "retry_on",
+EXTRA_TEXT = ("verify", "verify_method", "restore_test", "restore_files", "restore_max_mb", "restore_every", "restore_time",
+              "restore_weekday", "restore_monthday", "restore_month", "restore_scope", "restore_path", "restore_notify", "usage_track", "delete_guard", "delete_guard_min", "space_check", "space_min_gb", "retry", "retry_on",
               "health_max_age") + tuple(x for x in SCRIPT_FIELDS if x not in ("snapshot_sudo", "wol_sleep"))
-EXTRA_BOOL = ("nosync", "snapshot_sudo", "wol_sleep")
+EXTRA_BOOL = ("nosync", "snapshot_sudo", "wol_sleep", "restore_folder_all")
 
 
 def apply_extras(f, job, old):
@@ -4057,6 +4323,19 @@ def apply_extras(f, job, old):
     job["restore_test"] = val("restore_test") if val("restore_test") in RESTORE_WHEN else "off"
     job["restore_files"] = str(_int(val("restore_files"), 5, 1, 50)) if val("restore_files") else ""
     job["restore_max_mb"] = str(_int(val("restore_max_mb"), 100, 1, 10240)) if val("restore_max_mb") else ""
+    job["restore_every"] = val("restore_every") if val("restore_every") in RESTORE_EVERY else "weekly"
+    job["restore_time"] = val("restore_time") if re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", val("restore_time")) else "04:00"
+    job["restore_weekday"] = str(_int(val("restore_weekday"), 0, 0, 6))
+    md = val("restore_monthday")
+    job["restore_monthday"] = md if md == "first" or (md.isdigit() and 1 <= int(md) <= 28) else "1"
+    job["restore_month"] = str(_int(val("restore_month"), 1, 1, 12))
+    job["restore_scope"] = "folder" if val("restore_scope") == "folder" else "random"
+    job["restore_path"] = val("restore_path").strip("/")[:1000]
+    job["restore_folder_all"] = "restore_folder_all" in f and f.get("restore_folder_all") not in ("", "0", "false", "off")
+    job["restore_notify"] = val("restore_notify") if val("restore_notify") in RESTORE_NOTIFY else "job"
+    job["usage_track"] = val("usage_track") if val("usage_track") in USAGE_TRACK else "off"
+    if job["restore_scope"] == "folder" and (not job["restore_path"] or ".." in job["restore_path"].split("/")):
+        return i18n.t("Wiederherstellungs-Test: Bitte einen Ordner im Ziel angeben (ohne „..“) oder „zufällig aus dem ganzen Ziel“ wählen.")
     job["delete_guard"] = val("delete_guard")
     job["delete_guard_min"] = val("delete_guard_min") or "10"
     job["space_check"] = val("space_check") if val("space_check") in SPACE_MODES else "off"
@@ -4230,8 +4509,22 @@ def apply_job_form(f, job, old, job_id, jobs, api=False):
     if not size_err and size_flag(job["min_size"]) and size_flag(job["max_size"]) \
             and _size_bytes(job["min_size"]) > _size_bytes(job["max_size"]):
         size_err = i18n.t("Größenfilter: Die Mindestgröße ist größer als die Höchstgröße.")
-    job["extra_dests"] = "\n".join(x.strip() for x in str(f.get("extra_dests", "") or "").replace("\r\n", "\n").splitlines()
-                                   if x.strip())[:4000]
+    tg_err = None
+    raw_tg = f.get("extra_targets_json")
+    if raw_tg not in (None, ""):
+        try:
+            lst = json.loads(raw_tg)
+            if not isinstance(lst, list):
+                raise ValueError
+        except ValueError:
+            lst, tg_err = [], i18n.t("Weitere Ziele: ungültige Angaben.")
+    else:   # aeltere Form (Text, ein Ziel je Zeile), z. B. ueber die API: Einstellungen gleicher Ziele behalten
+        prev = {t["dest"]: t for t in extra_targets(old or {}, raw=True)}
+        lst = [prev.get(x.strip()) or {"dest": x.strip(), "on": True, "incdir": job["include_source_dir"]}
+               for x in str(f.get("extra_dests", "") or "").replace("\r\n", "\n").splitlines() if x.strip() and not x.strip().startswith("#")]
+    job["extra_targets"] = extra_targets({"extra_targets": lst}, raw=True)
+    job["extra_dests"] = "\n".join(t["dest"] for t in job["extra_targets"])[:4000]   # fuer aeltere Versionen und die API
+    job["dests_parallel"] = f.get("dests_parallel") not in (None, "", False, "0", "false", "off")
     job["tags"] = job_tags({"tags": f.get("tags", "")})
     job["priority"] = f.get("priority") if f.get("priority") in PRIORITIES else "normal"
     job["note"] = str(f.get("note", "") or "").replace("\r\n", "\n").strip()[:4000]
@@ -4322,14 +4615,20 @@ def apply_job_form(f, job, old, job_id, jobs, api=False):
         error = size_err
     elif ext_err:
         error = ext_err
-    elif job["extra_dests"] and (is_bisync(job) or job.get("encrypt")):
+    elif tg_err:
+        error = tg_err
+    elif job["extra_targets"] and (is_bisync(job) or job.get("encrypt")):
         error = i18n.t("Weitere Ziele gehen nur beim Spiegeln (Einweg) ohne Verschlüsselung.")
-    elif any(not g.access.path_ok(d) for d in extra_dests(job)):
+    elif any(not g.access.path_ok(t["dest"]) for t in job["extra_targets"]):
         error = i18n.t("Deine Rolle darf diesen Speicherort bzw. lokale Ordner nicht verwenden.")
-    elif any(d.rstrip("/") in (job["source"].rstrip("/"), job["dest"].rstrip("/"), effective_dest(job).rstrip("/"))
-             for d in extra_dests(job)):
+    elif any(x.rstrip("/") in (job["source"].rstrip("/"), job["dest"].rstrip("/"), effective_dest(job).rstrip("/"))
+             for t in job["extra_targets"] for x in (t["dest"], effective_dest(target_job(job, t)))):
         error = i18n.t("Weitere Ziele: Ein Ziel darf weder die Quelle noch das Hauptziel sein.")
-    elif len(extra_dests(job)) > 10:
+    elif len({effective_dest(target_job(job, t)).rstrip("/") for t in job["extra_targets"]}) < len(job["extra_targets"]):
+        error = i18n.t("Weitere Ziele: Jedes Ziel darf nur einmal vorkommen.")
+    elif any(t["incdir"] and not source_basename(job["source"]) for t in job["extra_targets"]):
+        error = "„Quellordner selbst mitkopieren“ geht nicht, wenn die Quelle die oberste Ebene eines Speicherorts ist."
+    elif len(job["extra_targets"]) > MAX_TARGETS:
         error = i18n.t("Weitere Ziele: höchstens 10.")
     elif not g.access.path_ok(job["source"]) or not g.access.path_ok(job["dest"]):
         error = "Deine Rolle darf diesen Speicherort bzw. lokale Ordner nicht verwenden."
@@ -4419,7 +4718,9 @@ def edit_job(job_id=None):
                            glob=glob, has_token=has_token, others=others, followers=followers, bw_cfg=job.get("bw") or settings.get("bw") or bwlimit.EMPTY,
                            ssh_remotes=[r for r in remote_exec.ssh_remotes() if g.access.remote_ok(r)],
                            enc_locked=bool(job_id and crypt_section(crypt_remote_name(job_id))), enc_remote=crypt_remote_name(job_id or ""),
-                           enc_min=ENC_PW_MIN, all_tags=all_tags(jobs), max_par=max_parallel(settings))
+                           enc_min=ENC_PW_MIN, all_tags=all_tags(jobs), max_par=max_parallel(settings),
+                           tg_init=extra_targets(job, raw=True), tg_status=job.get("dest_status") or {},
+                           del_check=settings.get("save_delete_check", True) is not False)
 
 
 def parse_bw(raw):
@@ -4508,9 +4809,11 @@ def preview_job(job):
             return None, "Ziel: unerwartete Antwort von rclone."
     entries = preview.compute(src_items, dst_items, "bisync" if bis else "mirror", delete_extra=not nodel, compare=cmp, window=compare_window(job))
     tree, truncated = preview.build_tree(entries)
+    dels = sorted(((p, e[2]) for p, e in entries.items() if e[1] == "delete" and not e[0]), key=lambda x: x[0].lower())
     return {"source": job["source"], "dest": dest, "mode": "bisync" if bis else "mirror", "dest_missing": dest_missing,
             "selection": selection_list(job), "summary": preview.summary(entries), "truncated": truncated,
-            "max_files": preview.MAX_FILES, "tree": tree}, None
+            "max_files": preview.MAX_FILES, "tree": tree,
+            "deleted": [{"path": p, "size": z} for p, z in dels[:500]], "deleted_count": len(dels), "deleted_bytes": sum(z for _, z in dels)}, None
 
 
 @app.post("/job/preview")
@@ -4571,6 +4874,7 @@ def delete_job(job_id):
                 j.update(trigger="manual", after_job="")
         save_jobs(jobs)
     shutil.rmtree(os.path.join(LOG_DIR, job_id), ignore_errors=True)
+    group_store.drop_job(job_id)
     schedule_all()
     if name is not None and not getattr(g, "bridge", None):
         session["flash"] = i18n.t("Aufgabe „{0}“ entfernt.", name)
@@ -4756,8 +5060,17 @@ def remotes_bulk():
 
 @app.post("/job/<job_id>/run")
 def run_job(job_id):
+    targets = None
+    if request.form.get("failed_targets") in ("1", "on", "true"):   # seit 1.59.0: nur fehlgeschlagene Ziele neu starten
+        job = load_jobs().get(job_id) or {}
+        targets = failed_targets(job)
+        if not targets:
+            session["flash"] = "Beim letzten Lauf ist kein Ziel fehlgeschlagen."
+            return redirect(url_for("show_log", job_id=job_id))
+    elif request.form.getlist("target"):
+        targets = [x for x in request.form.getlist("target") if x]
     start_job(job_id, dry_run=request.form.get("dry") == "1", by=g.user or "Web", manual=True,
-              solo=request.form.get("solo") in ("1", "on", "true"))
+              solo=request.form.get("solo") in ("1", "on", "true") or bool(targets), targets=targets)
     return redirect(url_for("show_log", job_id=job_id))
 
 
@@ -5033,10 +5346,12 @@ def show_log(job_id):
     if current and not os.path.exists(run_log_path(job_id, current)):
         current = None   # Log schon aufgeraeumt
     runs, days = keep_limits()
+    dest_rows, failed = target_status_view(job), (failed_targets(job) if not running else [])
     job = dict(job, dest=effective_dest(job))
     follower_names = sorted((j["name"] for j in load_jobs().values() if trigger_of(j) == "after" and j.get("after_job") == job_id),
                             key=str.lower)
     return render_template("log.html", job=job, job_id=job_id, current=current, queued=queue_pos(job_id), follower_names=follower_names, msg=session.pop("flash", None),
+                           dest_rows=dest_rows, failed_dests=failed, usage_hist=bool(usage_history(job_id)),
                            running=running, auto_refresh=False, keep_runs=runs, keep_days=days,
                            has_file={h.get("run"): bool(h.get("run")) and os.path.exists(run_log_path(job_id, h["run"]))
                                      for h in hist})
@@ -6076,7 +6391,7 @@ def _general_page(gpage):
         elif not idays.isdigit() or not 1 <= int(idays) <= 90:
             err = "Kalender: 1 bis 90 Tage."
         else:
-            s.update(max_parallel=str(int(mp)), ical_days=str(int(idays)))
+            s.update(max_parallel=str(int(mp)), ical_days=str(int(idays)), save_delete_check="save_delete_check" in request.form)
             save_settings(s)
             threading.Thread(target=_queue_next, daemon=True).start()
             msg = "Gespeichert."
@@ -6516,11 +6831,51 @@ def _autobackup_view():
     nxt = job.next_run_time.strftime("%d.%m.%Y %H:%M") if job and job.next_run_time else ""
     view = {k: st.get(k) for k in backup.AUTO_DEFAULTS}
     view["autobackup_password"] = ""
+    chg = scheduler.get_job("_autobackup_change") if scheduler.running else None
+    view["change_next"] = chg.next_run_time.strftime("%H:%M") if chg and chg.next_run_time else ""
     view.update(has_password=bool(st.get("autobackup_password")), status=status, next=nxt,
                 dir=backup.auto_dir(CONFIG_DIR, st), default_dir=os.path.join(CONFIG_DIR, "backups"),
                 channels=[(c, n, bool(st.get(f"{c}_enabled"))) for c, n in
                           (("webhook", "Webhook"), ("smtp", "E-Mail"), ("telegram", "Telegram"), ("apprise", "Apprise"))])
     return view
+
+
+def _autobackup_upload(path, remote, keep):
+    """Sicherungsdatei zusaetzlich auf ein Ziel (Speicherort oder Ordner) kopieren und dort alte aufraeumen (seit 1.59.0).
+    Liefert Fehlertext oder None."""
+    name = os.path.basename(path)
+    rc, out = rclone("copyto", path, _rjoin(remote, name), timeout=1800)
+    if rc != 0:
+        return out[-300:] or f"Code {rc}"
+    rc, out = rclone("lsjson", "--files-only", remote, timeout=120)
+    if rc == 0 and keep:
+        try:
+            names = sorted((x["Name"] for x in json.loads(out or "[]") if x.get("Name", "").startswith(backup.AUTO_PREFIX)), reverse=True)
+        except ValueError:
+            names = []
+        for n in names[keep:]:
+            if n != name:
+                rclone("deletefile", _rjoin(remote, n), timeout=120)
+    return None
+
+
+_ab_change_skip = ("run", "login", "files", "bot")
+
+
+def autobackup_changed(cat, action):
+    """Nach jeder Aenderung (Audit-Eintrag): automatische Sicherung nach kurzer Wartezeit planen (seit 1.59.0).
+    Mehrere Aenderungen kurz hintereinander ergeben eine Sicherung; ohne echte Aenderung wird keine Datei angelegt."""
+    if cat in _ab_change_skip or "sicher" in (action or "").lower() or not scheduler.running:
+        return
+    try:
+        st = load_settings()
+        if not st.get("autobackup_on_change"):
+            return
+        at = datetime.datetime.now() + datetime.timedelta(minutes=max(1, backup._int(st.get("autobackup_delay"), 2)))
+        scheduler.add_job(run_autobackup, DateTrigger(run_date=at, timezone=TZ), kwargs={"by": "nach Änderung"},
+                          id="_autobackup_change", replace_existing=True, misfire_grace_time=3600)
+    except Exception as e:  # noqa: BLE001  darf nie eine Aenderung verhindern
+        print(f"Sicherung nach Änderung: {e}", flush=True)
 
 
 def run_autobackup(by="Zeitplan", force=False, user=None):
@@ -6531,8 +6886,20 @@ def run_autobackup(by="Zeitplan", force=False, user=None):
         st = load_settings()
         res = backup.run_auto(DB, CONFIG_DIR, VERSION, st, LOG_DIR, force=force)
         res["by"] = by
+        rem = (st.get("autobackup_remote") or "").strip()
+        if rem and res["result"] in ("ok", "skip") and res.get("file") and os.path.exists(res["file"]) \
+                and (res["result"] == "ok" or DB.meta("autobackup_remote_last") != res["file"] + "|" + rem):
+            err = _autobackup_upload(res["file"], rem, backup._int(st.get("autobackup_remote_keep"), 0) or backup._int(st.get("autobackup_keep"), 14))
+            res["remote"] = rem
+            if err:
+                res.update(result="fail", error=i18n.t("Lokal gesichert, aber das Hochladen nach {0} ist fehlgeschlagen: {1}", rem, err),
+                           remote_error=err)
+            else:
+                DB.set_meta("autobackup_remote_last", res["file"] + "|" + rem)
+                if res["result"] == "skip":
+                    res["result"] = "ok"   # nachgeholtes Hochladen zaehlt als Sicherung
         DB.set_meta("autobackup_status", json.dumps({k: res.get(k) for k in
-                                                     ("result", "file", "size", "error", "time", "removed", "by", "last_time")}))
+                                                     ("result", "file", "size", "error", "time", "removed", "by", "last_time", "remote")}))
         fname = os.path.basename(res.get("file") or "")
         if res["result"] == "ok":
             audit_add("system", "automatisch gesichert", fname, user=user or "System",
@@ -6616,7 +6983,16 @@ def backup_settings():
               autobackup_logs=bool(f.get("autobackup_logs")),
               autobackup_notify=f.get("autobackup_notify") if f.get("autobackup_notify") in ("never", "fail", "always") else "fail",
               autobackup_notify_skip=bool(f.get("autobackup_notify_skip")),
-              autobackup_channels=[c for c in notify.CHANNELS if f.get(f"autobackup_ch_{c}")])
+              autobackup_channels=[c for c in notify.CHANNELS if f.get(f"autobackup_ch_{c}")],
+              autobackup_on_change=bool(f.get("autobackup_on_change")),
+              autobackup_delay=str(min(1440, max(1, backup._int(f.get("autobackup_delay"), 2)))),
+              autobackup_remote=(f.get("autobackup_remote") or "").strip().rstrip("/") if (f.get("autobackup_remote") or "").strip() not in ("/",) else "",
+              autobackup_remote_keep=str(backup._int(f.get("autobackup_remote_keep"), 0)))
+    rem = st["autobackup_remote"]
+    if rem and not (os.path.isabs(rem) or re.match(r"^[\w.\- ]+:", rem)):
+        return backup_page(err="Zusätzliches Ziel: Speicherort wie nas:backup/mirrorsync oder ein absoluter Pfad im Container.")
+    if rem and not g.access.path_ok(rem):
+        return backup_page(err="Deine Rolle darf diesen Speicherort bzw. lokale Ordner nicht verwenden.")
     if f.get("ab_parts_form"):
         sel = [k for k in backup.PART_KEYS if k != "logs" and f.get("ab_part_" + k)]
         if not sel:
@@ -7780,6 +8156,516 @@ def transfer_hotspots(job_id, job, days=30):
             "files": sorted(({"path": k, "count": v} for k, v in files_.items() if v > 1), key=lambda x: -x["count"])[:20]}
 
 
+# ---------------------------------------------------------------- Start-Webhooks (seit 1.59.0)
+def hook_targets(access=None):
+    """Moegliche Ziele fuer Webhooks und Bot: [(wert, bezeichnung)]"""
+    jobs = load_jobs()
+    out = [("job:" + jid, i18n.t("Aufgabe: {0}", j["name"])) for jid, j in sorted(jobs.items(), key=lambda x: x[1]["name"].lower())
+           if access is None or access.job_ok(jid, j)]
+    out += [("group:" + gid, i18n.t("Gruppe: {0}", grp["name"])) for gid, grp in sorted(group_store.load().items(), key=lambda x: x[1]["name"].lower())]
+    return out
+
+
+def target_state(target):
+    """Status einer Aufgabe oder Gruppe fuer Webhook, Bot und API."""
+    kind, _, tid = (target or "").partition(":")
+    if kind == "job":
+        j = load_jobs().get(tid)
+        if not j:
+            return None
+        return {"type": "job", "id": tid, "name": j["name"], "running": tid in _running, "queued": queue_pos(tid) or None,
+                "last_status": j.get("last_status") or "", "last_run": j.get("last_run") or "", "next_run": next_run(tid),
+                "targets": [{"label": r["label"], "ok": r["ok"], "on": r["on"]} for r in target_status_view(j)] or None}
+    if kind == "group":
+        grp = group_store.get(tid)
+        if not grp:
+            return None
+        r = jobgroups.run_state(tid) or {}
+        return {"type": "group", "id": tid, "name": grp["name"], "running": r.get("state") == "läuft", "last_status": r.get("state") or "",
+                "last_run": r.get("started") or "", "done": len(r.get("done") or []), "total": r.get("total") or len(grp["jobs"]),
+                "current": r.get("current") or ""}
+    return None
+
+
+def fire_target(target, action, by):
+    """Aktion fuer eine Aufgabe oder Gruppe ausfuehren (Webhook, Bot). Liefert (ok, text, extra)."""
+    kind, _, tid = (target or "").partition(":")
+    st = target_state(target)
+    if not st:
+        return False, "Ziel nicht gefunden.", {}
+    if action == "status":
+        return True, "Status", {}
+    if kind == "group":
+        if action == "stop":
+            return (True, "Gruppe angehalten.", {}) if jobgroups.stop(tid) else (False, "Die Gruppe läuft nicht.", {})
+        if action not in ("run", "dry"):
+            return False, "Für Gruppen gehen nur run, dry, stop und status.", {}
+        ok, text = group_run(tid, by=by, dry=action == "dry")
+        return ok, text, {}
+    if action == "stop":
+        was = tid in _running
+        stop_job(tid)
+        return was, "Gestoppt." if was else "Die Aufgabe läuft nicht.", {}
+    kw = {"dry_run": action == "dry", "by": by, "manual": True}
+    if action in ("verify", "restore"):
+        kw.update(mode="verify", restore_only=action == "restore")
+    r = start_job(tid, **kw)
+    if r is False:
+        return False, "Die Aufgabe läuft bereits oder konnte nicht starten.", {}
+    return True, "Wartet in der Warteschlange." if r == "queued" else "Gestartet.", {"queued": r == "queued", "run": _current_run.get(tid)}
+
+
+@app.route("/hook/<hid>/<token>", methods=["GET", "POST"])
+def hook_call(hid, token):
+    """Oeffentlicher Start-Webhook: POST loest aus, GET liefert den Status (oder loest aus, wenn erlaubt)."""
+    h = hook_store.check(hid, token)
+    if not h:
+        time.sleep(0.5)   # Raten bremsen
+        return {"ok": False, "error": "Unbekannter Webhook."}, 404
+    if not h.get("enabled", True):
+        return {"ok": False, "error": "Webhook ist ausgeschaltet."}, 403
+    if not hooks.rate_ok(hid):
+        return {"ok": False, "error": "Zu viele Aufrufe, bitte kurz warten."}, 429
+    action = h.get("action") if h.get("action") in hooks.ACTIONS else "run"
+    if request.method == "GET" and not h.get("allow_get"):
+        action = "status"
+    by = i18n.t("Webhook „{0}“", h.get("name", hid), lang=i18n.default_lang)
+    ok, text, extra = fire_target(h.get("target"), action, by)
+    if action != "status":
+        hook_store.used(hid, _client_ip(), text)
+        st = target_state(h.get("target")) or {}
+        audit_add("run", "über Webhook " + {"run": "gestartet", "dry": "Testlauf gestartet", "verify": "Prüflauf gestartet",
+                                              "restore": "Wiederherstellungs-Test gestartet", "stop": "gestoppt"}.get(action, action),
+                  st.get("name", ""), detail=f"{h.get('name', '')} · {_client_ip()} · {text}", user="Webhook")
+    return dict({"ok": ok, "action": action, "message": i18n.translate(text), "state": target_state(h.get("target"))}, **extra), (200 if ok else 409)
+
+
+@app.route("/settings/webhooks", methods=["GET", "POST"])
+def webhooks_settings():
+    new = None
+    if request.method == "POST":
+        f = request.form
+        act = f.get("action")
+        targets = dict(hook_targets(g.access))
+        if act == "create":
+            tg, a = f.get("target", ""), f.get("hook_action", "run")
+            if tg not in targets:
+                session["flash_err"] = "Bitte eine Aufgabe oder Gruppe wählen."
+            elif a not in hooks.ACTIONS or (tg.startswith("group:") and a not in ("run", "dry", "stop", "status")):
+                session["flash_err"] = "Diese Aktion geht hier nicht."
+            else:
+                hid, token = hook_store.create(f.get("name") or targets[tg], tg, a, g.user, allow_get="allow_get" in f)
+                session["hook_new"] = {"id": hid, "token": token}
+                audit_add("system", "Start-Webhook angelegt", f.get("name") or targets[tg], detail=f"{tg} · {a}")
+        elif act in ("delete", "toggle", "regen", "getmode"):
+            hid = f.get("id", "")
+            h = hook_store.load().get(hid)
+            if not h:
+                abort(404)
+            if act == "delete":
+                hook_store.delete(hid)
+                audit_add("system", "Start-Webhook gelöscht", h.get("name", hid))
+            elif act == "toggle":
+                hook_store.update(hid, enabled=not h.get("enabled", True))
+            elif act == "getmode":
+                hook_store.update(hid, allow_get=not h.get("allow_get"))
+            else:
+                token = hook_store.regenerate(hid)
+                session["hook_new"] = {"id": hid, "token": token}
+                audit_add("system", "Start-Webhook: neuer Token", h.get("name", hid))
+        return redirect(url_for("webhooks_settings"))
+    new = session.pop("hook_new", None)
+    names = dict(hook_targets())
+    base = (load_settings().get("public_url") or os.environ.get("PUBLIC_URL") or request.host_url).rstrip("/")
+    rows = [dict(h, id=hid, target_name=names.get(h.get("target"), h.get("target")),
+                 url=f"{base}/hook/{hid}/{new['token']}" if new and new["id"] == hid else f"{base}/hook/{hid}/{h.get('hint', '')}…")
+            for hid, h in sorted(hook_store.load().items(), key=lambda x: x[1].get("name", "").lower())]
+    return render_template("hooks.html", hooks=rows, targets=hook_targets(g.access), new=new, base=base,
+                           err=session.pop("flash_err", None))
+
+
+# ---------------------------------------------------------------- Telegram- und Discord-Bot (seit 1.59.0)
+BOT_SECRETS = ("bot_tg_token", "bot_dc_token")
+
+
+@app.route("/settings/bot", methods=["GET", "POST"])
+def bot_settings():
+    s = load_settings()
+    msg = err = None
+    if request.method == "POST":
+        f = request.form
+        act = f.get("action") or "save"
+        if act in ("save", "test", "register"):
+            chats, users_ = bot.chat_ids(f.get("bot_tg_chats")), bot.chat_ids(f.get("bot_dc_users"))
+            pk = (f.get("bot_dc_public_key") or "").strip()
+            if pk and not re.fullmatch(r"[0-9a-fA-F]{64}", pk):
+                err = "Discord: Der Public Key hat 64 Hex-Zeichen (Developer Portal → General Information)."
+            elif "bot_tg_enabled" in f and not (f.get("bot_tg_token") or s.get("bot_tg_token") or ("bot_tg_use_notify" in f and s.get("telegram_token"))):
+                err = "Telegram: Bitte den Bot-Token angeben (von @BotFather)."
+            else:
+                s.update(bot_tg_enabled="bot_tg_enabled" in f, bot_tg_chats=", ".join(chats), bot_tg_use_notify="bot_tg_use_notify" in f,
+                         bot_allow_run="bot_allow_run" in f, bot_dc_enabled="bot_dc_enabled" in f, bot_dc_app_id=(f.get("bot_dc_app_id") or "").strip()[:30],
+                         bot_dc_public_key=pk.lower(), bot_dc_users=", ".join(users_), bot_dc_guild=(f.get("bot_dc_guild") or "").strip()[:30],
+                         bot_dc_private="bot_dc_private" in f)
+                for k in BOT_SECRETS:
+                    if (f.get(k) or "").strip():
+                        s[k] = f.get(k).strip()
+                    elif f"{k}_clear" in f:
+                        s[k] = ""
+                save_settings(s)
+                bot.restart()
+                audit_add("settings", "Bot-Einstellungen gespeichert", "Bot")
+                msg = "Gespeichert."
+                if act == "test":
+                    ok, text = bot.test_telegram(s, s)
+                    (msg, err) = (i18n.t(text), None) if ok else (None, i18n.t("Telegram: {0}", text))
+                elif act == "register":
+                    ok, text = bot.discord_register(s)
+                    (msg, err) = (i18n.t(text), None) if ok else (None, text)
+    view = {k: v for k, v in s.items() if k.startswith("bot_") and k not in BOT_SECRETS}
+    view.update({k + "_set": bool(s.get(k)) for k in BOT_SECRETS})
+    base = (s.get("public_url") or os.environ.get("PUBLIC_URL") or request.host_url).rstrip("/")
+    return render_template("bot.html", b=view, st=bot.status(), msg=msg, err=err, endpoint=base + "/bot/discord",
+                           notify_tg=bool(s.get("telegram_token")), https=base.startswith("https://"))
+
+
+@app.post("/bot/discord")
+def bot_discord():
+    """Interactions Endpoint fuer Discord (Slash-Befehl /mirrorsync). Oeffentlich, jede Anfrage ist signiert."""
+    s = load_settings()
+    if not s.get("bot_dc_enabled") or not s.get("bot_dc_public_key"):
+        return {"error": "Discord-Bot ist ausgeschaltet."}, 404
+    body = request.get_data(cache=False)
+    if not bot.discord_verify(s["bot_dc_public_key"], request.headers.get("X-Signature-Ed25519", ""),
+                              request.headers.get("X-Signature-Timestamp", ""), body):
+        return {"error": "invalid request signature"}, 401
+    try:
+        data = json.loads(body or b"{}")
+    except ValueError:
+        return {"error": "bad json"}, 400
+    return bot.discord_interaction(data)
+
+
+# ---------------------------------------------------------------- Einrichtungs-Assistent (seit 1.59.0)
+WIZ_STEPS = ("start", "remotes", "job", "notify", "test")
+
+
+@app.route("/welcome", methods=["GET", "POST"])
+def welcome_page():
+    """Schritt fuer Schritt: Speicherort, erste Aufgabe, Benachrichtigung, Testlauf."""
+    step = request.args.get("step", "start")
+    step = step if step in WIZ_STEPS else "start"
+    session["wizard_seen"] = True
+    if request.args.get("close"):
+        session.pop("wizard", None)
+        return redirect(url_for("index"))
+    session["wizard"] = step
+    err, form = None, {}
+    jobs = load_jobs()
+    if request.method == "POST" and step == "job":
+        if not g.access.has("jobs.create"):
+            abort(403)
+        f = request.form
+        form = {k: (f.get(k) or "").strip() for k in ("name", "source", "dest", "when", "time", "weekday")}
+        data = {"name": form["name"], "source": form["source"], "dest": form["dest"], "enabled": True,
+                "include_source_dir": bool(f.get("include_source_dir")), "no_delete": bool(f.get("no_delete"))}
+        tm = form["time"] if re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", form["time"] or "") else "03:00"
+        h, m = tm.split(":")
+        if form["when"] == "daily":
+            data.update(trigger="time", schedule=f"{int(m)} {int(h)} * * *")
+        elif form["when"] == "weekly":
+            wd = _int(form["weekday"], 1, 0, 6)
+            data.update(trigger="time", schedule=f"{int(m)} {int(h)} * * {wd}")
+        else:
+            data.update(trigger="manual")
+        try:
+            pub = api._save_job(None, data)
+        except api.ApiError as e:
+            err = e.msg if hasattr(e, "msg") else str(e)
+        else:
+            session["wizard_job"] = pub["id"]
+            audit_add("job", "angelegt", pub["name"], detail="Einrichtungs-Assistent")
+            return redirect(url_for("welcome_page", step="notify"))
+    remotes = [r for r in list_remotes() if g.access.remote_ok(r["name"])]
+    st = load_settings()
+    chans = [c for c in notify.CHANNELS if st.get(f"{c}_enabled")]
+    wj = session.get("wizard_job")
+    wjob = jobs.get(wj) if wj else None
+    if not wjob:
+        vis = [(jid, j) for jid, j in jobs.items() if g.access.job_ok(jid, j)]
+        if vis:
+            wj, wjob = vis[-1]
+    return render_template("welcome.html", step=step, steps=WIZ_STEPS, remotes=remotes, n_jobs=len(jobs), chans=chans, err=err, form=form,
+                           wjob=dict(wjob, id=wj, last=(wjob.get("history") or [{}])[0]) if wjob else None, notify_when=st.get("when", "fail"))
+
+
+# ---------------------------------------------------------------- Aufgaben-Gruppen (seit 1.59.0)
+def group_run(gid, by="Web", dry=False, manual=True, allowed=None):
+    """Gruppe starten. Liefert (ok, text)."""
+    grp = group_store.get(gid)
+    if not grp:
+        return False, "Gruppe nicht gefunden."
+    jobs = load_jobs()
+    names = {jid: j["name"] for jid, j in jobs.items()}
+
+    def go(jid, d, label):
+        return start_job(jid, dry_run=d, by=label, manual=manual, solo=True)
+
+    def status(jid):
+        return (load_jobs().get(jid) or {}).get("last_status") or ""
+    return jobgroups.start(gid, grp, go, status, lambda jid: jid in _running or bool(queue_pos(jid)), names, by=by, dry=dry,
+                           allowed=allowed)
+
+
+def group_scheduled(gid):
+    if maintenance_state():
+        return
+    group_run(gid, by="Zeitplan", manual=False)
+
+
+def groups_view(access=None):
+    """Gruppen mit Aufgabennamen und Laufstatus, nur sichtbare Aufgaben."""
+    jobs = load_jobs()
+    out = []
+    for gid, grp in sorted(group_store.load().items(), key=lambda x: x[1]["name"].lower()):
+        members = [{"id": jid, "name": jobs[jid]["name"], "status": jobs[jid].get("last_status") or "", "running": jid in _running}
+                   for jid in grp["jobs"] if jid in jobs and (access is None or access.job_ok(jid, jobs[jid]))]
+        nxt = _next_time("_grp:" + gid)
+        out.append(dict(grp, id=gid, members=members, run=jobgroups.run_state(gid), next=nxt.strftime("%d.%m.%Y %H:%M") if nxt else "",
+                        schedule_text=cron_text(grp["schedule"]) if grp["schedule"] else ""))
+    return out
+
+
+def group_from_form(f, old=None):
+    """Formular bzw. API-Daten -> (gruppe, fehler)."""
+    jobs = load_jobs()
+    ids = f.getlist("jobs") if hasattr(f, "getlist") else (f.get("jobs") or [])
+    if isinstance(ids, str):
+        ids = [x for x in re.split(r"[\s,]+", ids) if x]
+    old = old or {}
+    form = hasattr(f, "getlist")
+    on = lambda k: (f.get(k) not in (None, "", False, "0", "false", "off")) if (form or k in f) else bool(old.get(k))
+    if not form and "jobs" not in f:
+        ids = old.get("jobs") or []
+    grp = jobgroups.clean(dict(old, name=f.get("name", old.get("name", "")), jobs=ids, mode=f.get("mode", old.get("mode")),
+                               stop_on_error=on("stop_on_error"), dry=on("dry"), schedule=f.get("schedule", old.get("schedule", "")),
+                               description=f.get("description", old.get("description", ""))))
+    if not str(f.get("name", old.get("name", "")) or "").strip():
+        return grp, "Bitte einen Namen angeben."
+    bad = [j for j in grp["jobs"] if j not in jobs]
+    if bad:
+        return grp, i18n.t("Unbekannte Aufgabe: {0}", ", ".join(bad))
+    if has_request_context() and any(not g.access.job_ok(j, jobs[j]) for j in grp["jobs"]):
+        return grp, "Deine Rolle darf nicht alle gewählten Aufgaben sehen."
+    if not grp["jobs"]:
+        return grp, "Bitte mindestens eine Aufgabe wählen."
+    if grp["schedule"]:
+        try:
+            CronTrigger.from_crontab(grp["schedule"], timezone=TZ)
+        except ValueError:
+            return grp, "Zeitplan: ungültiger Cron-Ausdruck (z. B. 0 3 * * *)."
+    return grp, None
+
+
+@app.get("/jobgroups")
+def jobgroups_page():
+    jobs = load_jobs()
+    visible = sorted(((jid, j) for jid, j in jobs.items() if g.access.job_ok(jid, j)), key=lambda x: x[1]["name"].lower())
+    edit = request.args.get("edit", "")
+    grp = group_store.get(edit) if edit else None
+    if edit == "new":
+        grp = jobgroups.clean({"name": ""})
+    return render_template("jobgroups.html", groups=groups_view(g.access), all_jobs=[{"id": a, "name": b["name"]} for a, b in visible],
+                           edit=edit if grp else "", grp=grp, msg=session.pop("flash", None), err=session.pop("flash_err", None),
+                           auto_refresh=any((x.get("run") or {}).get("state") == "läuft" for x in groups_view(g.access)) and not edit)
+
+
+@app.post("/jobgroups/save")
+@app.post("/jobgroups/<gid>/save")
+def jobgroup_save(gid=None):
+    old = group_store.get(gid) if gid else None
+    if gid and old is None:
+        abort(404)
+    grp, err = group_from_form(request.form, old)
+    if err:
+        session["flash_err"] = i18n.t(err)
+        return redirect(url_for("jobgroups_page", edit=gid or "new"))
+    if not gid:
+        gid = jobgroups.new_id(grp["name"], group_store.load())
+    group_store.put(gid, grp)
+    audit_add("jobgroup", "gespeichert", grp["name"], detail=", ".join(grp["jobs"]))
+    schedule_all()
+    session["flash"] = i18n.t("Gruppe „{0}“ gespeichert.", grp["name"])
+    return redirect(url_for("jobgroups_page"))
+
+
+@app.post("/jobgroups/<gid>/delete")
+def jobgroup_delete(gid):
+    grp = group_store.get(gid) or abort(404)
+    group_store.delete(gid)
+    audit_add("jobgroup", "gelöscht", grp["name"])
+    schedule_all()
+    session["flash"] = i18n.t("Gruppe „{0}“ gelöscht.", grp["name"])
+    return redirect(url_for("jobgroups_page"))
+
+
+@app.post("/jobgroups/<gid>/run")
+def jobgroup_run(gid):
+    grp = group_store.get(gid) or abort(404)
+    dry = request.form.get("dry") == "1"
+    jobs = load_jobs()
+    ok, text = group_run(gid, by=g.user or "Web", dry=dry, allowed=lambda jid: g.access.job_ok(jid, jobs.get(jid)))
+    session["flash" if ok else "flash_err"] = i18n.t(text)
+    audit_add("jobgroup", "Testlauf gestartet" if dry else "gestartet", grp["name"]) if ok else None
+    return redirect(request.form.get("next") if request.form.get("next") in ("/", "/jobgroups") else url_for("jobgroups_page"))
+
+
+@app.post("/jobgroups/<gid>/stop")
+def jobgroup_stop(gid):
+    group_store.get(gid) or abort(404)
+    session["flash"] = "Gruppe angehalten: Die laufende Aufgabe läuft zu Ende, weitere starten nicht." if jobgroups.stop(gid) else "Die Gruppe läuft nicht."
+    return redirect(url_for("jobgroups_page"))
+
+
+# ---------------------------------------------------------------- Speicherverbrauch ueber die Zeit (seit 1.59.0)
+USAGE_TRACK = ("off", "run", "daily", "weekly")
+USAGE_MAX_POINTS = 730
+_usage_meas = {}      # job_id -> {"state": "läuft"|"ok"|"fehler", "started", "error"}
+_usage_meas_lock = threading.Lock()
+
+
+def usage_track_of(job):
+    v = (job or {}).get("usage_track")
+    return v if v in USAGE_TRACK else "off"
+
+
+def usage_history(job_id):
+    """{ziel_id: {"dest", "label", "pts": [[unix, bytes, files], ...]}}"""
+    try:
+        data = json.loads(DB.meta("usage_hist:" + job_id) or "{}")
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        return {}
+
+
+def usage_targets(job):
+    """Alle Ziele, die gemessen werden: Hauptziel (bei Verschluesselung entschluesselt) und eingeschaltete weitere Ziele."""
+    out = [("main", i18n.t("Hauptziel"), data_dest(job))]
+    for t in extra_targets(job):
+        if t["on"]:
+            out.append((t["id"], target_label(t), effective_dest(target_job(job, t))))
+    return out
+
+
+def measure_usage(job_id, by="Zeitplan"):
+    """Groesse aller Ziele mit rclone size messen und im Verlauf speichern (im Hintergrund aufrufen)."""
+    job = load_jobs().get(job_id)
+    if not job:
+        return {"ok": False, "error": "Aufgabe nicht gefunden."}
+    with _usage_meas_lock:
+        if (_usage_meas.get(job_id) or {}).get("state") == "läuft":
+            return {"ok": False, "error": "Messung läuft schon."}
+        _usage_meas[job_id] = {"state": "läuft", "started": time.strftime("%Y-%m-%d %H:%M:%S"), "by": by}
+    errors, now = [], int(time.time())
+    hist = usage_history(job_id)
+    for tid, label, dest in usage_targets(job):
+        rc, out = rclone("size", "--json", dest, timeout=7200)
+        if rc != 0:
+            errors.append(f"{label}: {out[-200:]}")
+            continue
+        try:
+            d = json.loads(out or "{}")
+        except ValueError:
+            errors.append(f"{label}: unerwartete Antwort von rclone")
+            continue
+        h = hist.setdefault(tid, {"pts": []})
+        h.update(dest=dest, label=label)
+        h["pts"] = (h.get("pts") or []) + [[now, int(d.get("bytes") or 0), int(d.get("count") or 0)]]
+        h["pts"] = h["pts"][-USAGE_MAX_POINTS:]
+    keep = {t[0] for t in usage_targets(job)}
+    for tid in list(hist):   # entfernte Ziele: Verlauf noch 90 Tage behalten
+        if tid not in keep and (not hist[tid].get("pts") or now - hist[tid]["pts"][-1][0] > 90 * 86400):
+            hist.pop(tid)
+    DB.set_meta("usage_hist:" + job_id, json.dumps(hist))
+    res = {"state": "fehler" if errors else "ok", "error": "; ".join(errors)[:1000], "done": time.strftime("%Y-%m-%d %H:%M:%S"), "by": by}
+    with _usage_meas_lock:
+        _usage_meas[job_id] = res
+    return dict(res, ok=not errors)
+
+
+def measure_usage_bg(job_id, by="Zeitplan"):
+    with _usage_meas_lock:
+        if (_usage_meas.get(job_id) or {}).get("state") == "läuft":
+            return False
+    threading.Thread(target=measure_usage, args=(job_id, by), daemon=True).start()
+    return True
+
+
+def usage_due_for(job_id, job):
+    when = usage_track_of(job)
+    if when == "off":
+        return False
+    if when == "run":
+        return True
+    last = 0
+    for v in usage_history(job_id).values():
+        if v.get("pts"):
+            last = max(last, v["pts"][-1][0])
+    return time.time() - last > (20 * 3600 if when == "daily" else int(6.5 * 86400))
+
+
+def usage_hist_view(job_id, job):
+    """Daten fuer Diagramm und Tabelle."""
+    hist = usage_history(job_id)
+    names = {tid: label for tid, label, _ in usage_targets(job)}
+    series = []
+    for tid, h in hist.items():
+        pts = h.get("pts") or []
+        if not pts:
+            continue
+        last = pts[-1]
+
+        def ago(days):
+            lim = last[0] - days * 86400
+            older = [p for p in pts if p[0] <= lim]
+            return (last[1] - older[-1][1]) if older else None
+        series.append({"id": tid, "label": names.get(tid) or h.get("label") or tid, "dest": h.get("dest", ""), "active": tid in names,
+                       "pts": pts, "bytes": last[1], "files": last[2], "at": time.strftime("%d.%m.%Y %H:%M", time.localtime(last[0])),
+                       "d7": ago(7), "d30": ago(30), "bytes_text": human_bytes(last[1])})
+    series.sort(key=lambda x: (x["id"] != "main", not x["active"], x["label"].lower()))
+    return series
+
+
+@app.route("/job/<job_id>/storage", methods=["GET", "POST"])
+def job_storage(job_id):
+    """Speicherverbrauch der Ziele ueber die Zeit als Diagramm (seit 1.59.0)."""
+    jobs = load_jobs()
+    job = jobs.get(job_id) or abort(404)
+    if request.method == "POST":
+        act = request.form.get("action")
+        if act == "measure":
+            if not g.access.has("jobs.preview"):
+                abort(403)
+            session["flash"] = "Messung gestartet. Je nach Größe des Ziels dauert sie etwas." if measure_usage_bg(job_id, g.user or "Web") \
+                else "Es läuft schon eine Messung."
+        elif act == "track":
+            if not g.access.has("jobs.edit"):
+                abort(403)
+            v = request.form.get("usage_track")
+            update_job(job_id, usage_track=v if v in USAGE_TRACK else "off")
+            session["flash"] = "Gespeichert."
+        elif act == "clear":
+            if not g.access.has("jobs.edit"):
+                abort(403)
+            DB.set_meta("usage_hist:" + job_id, "{}")
+            session["flash"] = "Verlauf gelöscht."
+        return redirect(url_for("job_storage", job_id=job_id))
+    with _usage_meas_lock:
+        meas = dict(_usage_meas.get(job_id) or {})
+    return render_template("storage.html", job=job, job_id=job_id, series=usage_hist_view(job_id, job), meas=meas,
+                           track=usage_track_of(job), msg=session.pop("flash", None), auto_refresh=meas.get("state") == "läuft")
+
+
 @app.route("/job/<job_id>/usage", methods=["GET", "POST"])
 def job_usage(job_id):
     job = load_jobs().get(job_id) or abort(404)
@@ -8339,6 +9225,7 @@ def main():
         print(f"Neustart: {e}", flush=True)
     threading.Thread(target=_update_loop, daemon=True).start()
     mqttbridge.start(sys.modules[__name__])
+    bot.start(sys.modules[__name__])
     scheduler.start()
     schedule_all()
     from waitress import serve

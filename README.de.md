@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1-Spiegelung mit Web-GUI und Zeitplänen
 
-Version **1.58.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
+Version **1.59.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
 
 Ein Docker-Container, der Ordner **einweg 1:1 spiegelt** (wie FreeFileSync „Spiegeln"):
 Das Ziel wird exakt wie die Quelle, inklusive Löschungen. Als Sync-Motor dient
@@ -57,6 +57,9 @@ Dann `http://<docker-host>:8080` öffnen und den ersten Admin anlegen.
 - **Versionierung**: gelöschte/überschriebene Dateien landen in `<ziel>.versions/<datum>`, optional nur die
   letzten N Versionen bzw. höchstens X Tage behalten (Ältere werden nach jedem Lauf entfernt)
 - **Lösch-Schutz**: Lauf bricht ab, wenn mehr als N Dateien gelöscht würden
+- **Aufgaben-Gruppen, Start-Webhooks, Telegram- und Discord-Bot** (seit 1.59.0): mehrere Aufgaben mit einem Klick, aus Home Assistant/n8n per Link oder per Chat starten
+- **Mehrere Ziele einzeln steuern** (seit 1.59.0): an/aus, eigene Filter, Reihenfolge per Ziehen, gleichzeitig oder nacheinander, nur fehlgeschlagene Ziele neu starten; **Speicherverlauf** je Ziel als Diagramm
+- **Wochenansicht** der Zeitpläne zum Verschieben per Ziehen, **Lösch-Vorschau** vor dem Speichern, **Einrichtungs-Assistent**, planbarer **Wiederherstellungs-Test** und **Sicherung nach jeder Änderung** (auch auf ein Ziel)
 - **Live-Log** (seit 1.58.0): Auto-Refresh, „Nach unten springen“ mit Zähler neuer Zeilen, Suche mit Hervorhebung, nur Fehler/Warnungen, Zeilenfarben, Zeilenumbruch und Download als .txt auch während des Laufs
 - **Läufe vergleichen, PDF-Bericht, doppelte Dateien** (seit 1.58.0): was hat sich zwischen zwei Läufen geändert, Laufbericht als PDF, Doppelte in Quelle oder Ziel mit Platzersparnis
 - **Umbenennungen erkennen, Größenfilter, mehrere Ziele** (seit 1.58.0): verschobene Dateien nur umbenennen statt neu kopieren, große oder kleine Dateien auslassen, eine Quelle in bis zu 10 weitere Ziele spiegeln
@@ -86,7 +89,7 @@ Geänderte Dateien werden komplett neu übertragen (kein Delta wie bei rsync).
 
 ## Installation
 Das fertige Image liegt in der GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.58.0` (feste Version),
+(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.59.0` (feste Version),
 `1.40` (neuester Patch dieser Version). Das Image wird nur veröffentlicht, wenn sich die Versionsnummer ändert.
 Update-Prüfer wie Dockhand oder Watchtower melden deshalb nur dann ein Update, wenn es wirklich eine neue Version gibt.
 
@@ -312,6 +315,21 @@ In der Aufgabe unter **Prüfen und schützen**:
   erst, wenn auch der letzte Versuch scheitert.
 - **`.nosync`**: Liegt in einem Ordner der Quelle eine Datei `.nosync`, wird er übersprungen; im Ziel bleibt er
   unberührt (bei neuen Aufgaben an).
+
+## Neu in 1.59.0
+- **Mehrere Ziele**: ＋ Ziel hinzufügen mit Durchsuchen, pro Ziel an/aus, „Quellordner selbst mitkopieren“, eigene Filter,
+  ⧉ Kopieren, Reihenfolge per Ziehen, nacheinander oder gleichzeitig. Status je Ziel in der Übersicht, **↻ Nur
+  fehlgeschlagene Ziele** neu starten.
+- **🗂 Aufgaben-Gruppen** mit gemeinsamem Start (nacheinander/gleichzeitig, Testlauf, eigener Zeitplan). Recht `jobs.groups`.
+- **Wiederherstellungs-Test planbar**: täglich bis jährlich mit Uhrzeit und Wochentag, zufällig oder ein bestimmter Ordner,
+  Benachrichtigung nie/bei Fehler/bei Warnung/immer.
+- **📆 Wochenansicht** der Zeitpläne mit Ziehen zum Verschieben, **Lösch-Vorschau beim Speichern**, **Einrichtungs-Assistent**.
+- **Start-Webhooks** (Einstellungen → Webhooks) und **Telegram-/Discord-Bot** (Einstellungen → Bot). Rechte
+  `system.webhooks`, `system.bot`.
+- **📈 Speicherverlauf** je Ziel, **automatische Sicherung nach jeder Änderung** und Kopie auf ein Ziel.
+- API/MCP: `list_job_groups`, `create_job_group`, `update_job_group`, `delete_job_group`, `run_job_group`, `stop_job_group`,
+  `run_job_targets`, `preview_deletions`, `get_storage_history`, `measure_storage`, `list_webhooks`, `create_webhook`,
+  `update_webhook`, `delete_webhook`, `get_bot`, `update_bot`.
 
 ## Neu in 1.58.0
 - **Live-Log**: neue Zeilen kommen ohne Neuladen dazu. **Auto-Refresh** abschalten, damit das Log beim Hochscrollen

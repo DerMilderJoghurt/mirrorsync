@@ -268,7 +268,7 @@ document.addEventListener('click',e=>{const p=document.getElementById('taskpop')
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){const p=document.getElementById('taskpop');if(!p.hidden){p.hidden=true;open=false;tpKeep(false)}}});
 poll();})();
 </script>{% endif %}
-<main>{% set fl = session.pop('flash', None) %}{% if fl %}<div class="msg info flash" role="status">{{ fl }}</div>{% endif %}{% set mt = MAINT() if g.user else none %}{% if mt %}<div class="msg warn maintbar" role="status"><b>🛠 Wartungsmodus</b> · {% if mt.until %}{{ _("bis {0}", mt.until|replace("T", " ")) }}{% else %}bis er beendet wird{% endif %}{% if mt.by %} · {{ _("von {0}", mt.by) }}{% endif %}{% if mt.reason %} · {{ mt.reason }}{% endif %}<br><small>Zeitpläne, Live-Läufe, Ketten und Wiederholungen starten nicht. Von Hand gestartete Läufe gehen.</small>{% if can("system.maintenance") %} <form class="inline" method="post" action="/maintenance"><input type="hidden" name="action" value="off"><button class="btn sm">Wartungsmodus beenden</button></form>{% endif %}</div>{% endif %}{% block body %}{% endblock %}</main>
+<main>{% if session.get('wizard') and request.endpoint != 'welcome_page' %}<div class="msg info" role="status">🧭 Einrichtungs-Assistent: <a href="/welcome?step={{ session.get('wizard') }}">zurück zum Assistenten</a> · <a href="/welcome?close=1">schließen</a></div>{% endif %}{% set fl = session.pop('flash', None) %}{% if fl %}<div class="msg info flash" role="status">{{ fl }}</div>{% endif %}{% set mt = MAINT() if g.user else none %}{% if mt %}<div class="msg warn maintbar" role="status"><b>🛠 Wartungsmodus</b> · {% if mt.until %}{{ _("bis {0}", mt.until|replace("T", " ")) }}{% else %}bis er beendet wird{% endif %}{% if mt.by %} · {{ _("von {0}", mt.by) }}{% endif %}{% if mt.reason %} · {{ mt.reason }}{% endif %}<br><small>Zeitpläne, Live-Läufe, Ketten und Wiederholungen starten nicht. Von Hand gestartete Läufe gehen.</small>{% if can("system.maintenance") %} <form class="inline" method="post" action="/maintenance"><input type="hidden" name="action" value="off"><button class="btn sm">Wartungsmodus beenden</button></form>{% endif %}</div>{% endif %}{% block body %}{% endblock %}</main>
 </div></div>
 <script>
 // Meldungen (gespeichert, gelöscht, Fehler) mit X wegklicken
@@ -311,9 +311,11 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 <form method="post" action="/maintenance"><input type="hidden" name="action" value="on"><input type="hidden" name="hours" value="24"><button class="btn sm">24 Stunden</button></form>
 <form method="post" action="/maintenance"><input type="hidden" name="action" value="on"><button class="btn sm">bis ich beende</button></form>
 <form method="post" action="/maintenance" class="pdate"><input type="hidden" name="action" value="on"><input type="datetime-local" name="until" required><button class="btn sm pri">bis</button></form>
-</div></details>{% endif %}{% if can("jobs.create") %}<a class="btn" href="/jobs/import" title="Aufgaben aus einer FreeFileSync-Datei (.ffs_batch, .ffs_gui) übernehmen">📥 Import</a><a class="btn pri" href="/job/new">{{ ICON.plus }} Neue Aufgabe</a>{% endif %}{% endblock %}
+</div></details>{% endif %}<a class="btn" href="/jobgroups" title="Mehrere Aufgaben zusammen starten">🗂 Gruppen</a>{% if can("jobs.create") %}<a class="btn" href="/jobs/import" title="Aufgaben aus einer FreeFileSync-Datei (.ffs_batch, .ffs_gui) übernehmen">📥 Import</a><a class="btn pri" href="/job/new">{{ ICON.plus }} Neue Aufgabe</a>{% endif %}{% endblock %}
 {% block body %}
-<style>.jtag{font-size:12px;color:var(--acc);text-decoration:none;margin-left:2px}.jtag:hover{text-decoration:underline}.notei{cursor:help;font-size:13px}.tag.wartet{background:var(--warn-soft);color:var(--warn)}.tag.prio-high{color:var(--err)}.tag.prio-low{color:var(--mut)}</style>
+<style>.tgchips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:3px 0}.tgchip{font-size:11.5px;border:1px solid var(--bd);border-radius:99px;padding:0 8px;color:var(--mut);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgchip.ok{color:var(--ok);background:var(--ok-soft);border-color:transparent}.tgchip.bad{color:var(--err);background:var(--err-soft);border-color:transparent}.tgchip.off{opacity:.6;text-decoration:line-through}
+.jtag{font-size:12px;color:var(--acc);text-decoration:none;margin-left:2px}.jtag:hover{text-decoration:underline}.notei{cursor:help;font-size:13px}.tag.wartet{background:var(--warn-soft);color:var(--warn)}.tag.prio-high{color:var(--err)}.tag.prio-low{color:var(--mut)}</style>
 <div class="stats">
 <div class="stat"><div class="k">Aufgaben</div><div class="v">{{ jobs|length }}</div></div>
 <div class="stat"><div class="k">Automatisch</div><div class="v">{{ jobs|rejectattr('is_paused')|selectattr('trig','equalto','time')|selectattr('next_run')|list|length + jobs|rejectattr('is_paused')|selectattr('trig','in',['after','live'])|selectattr('enabled')|list|length }}</div></div>
@@ -323,12 +325,13 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 </div>
 {% if queue %}<div class="card" style="padding:12px 16px"><b>⏳ Warteschlange</b> <small class="mut">{{ _("Höchstens {0} Läufe gleichzeitig, die übrigen warten nach Priorität.", max_par) }}</small>
 <ol style="margin:8px 0 0;padding-left:22px">{% for q in queue %}<li><a href="/job/{{ q.id }}/log">{{ q.name }}</a> <span class="tag prio-{{ q.priority }}">{{ {"high": "Hoch", "normal": "Normal", "low": "Niedrig"}[q.priority] }}</span> <small class="mut">{{ _("wartet seit {0}", q.at[11:16]) }}{% if q.dry_run %} · Testlauf{% endif %}{% if q.mode == "verify" %} · Prüflauf{% endif %}</small>{% if can("jobs.run") %} <form class="inline" method="post" action="/job/{{ q.id }}/stop"><button class="btn sm" title="Aus der Warteschlange nehmen">✕</button></form>{% endif %}</li>{% endfor %}</ol></div>{% endif %}
+{% if groups and can("jobs.run") %}<div class="chips" style="margin:0 0 10px;align-items:center"><small class="mut" style="margin-right:4px">Gruppen:</small>{% for x in groups %}{% if x.run and x.run.state == "läuft" %}<span class="chip active" title="{{ x.run.current }}">⏳ {{ x.name }} ({{ x.run.done|length }}/{{ x.run.total }})</span>{% else %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/run"><input type="hidden" name="next" value="/"><button class="chip" style="cursor:pointer" title="{{ x.members|map(attribute='name')|join(', ') }}">▶ {{ x.name }}</button></form>{% endif %}{% endfor %}</div>{% endif %}
 {% if tags %}<div class="chips" style="margin:0 0 10px"><a class="chip {{ 'active' if not tag }}" href="/">Alle Tags</a>{% for t in tags %}<a class="chip {{ 'active' if tag and tag|lower == t|lower }}" href="/?tag={{ t|urlencode }}">#{{ t }}</a>{% endfor %}</div>{% endif %}
 <div class="card" style="padding:6px 8px">
 {% if not jobs and tag %}<div class="empty">{{ _("Keine Aufgabe mit dem Tag „{0}“.", tag) }} <a href="/">Alle zeigen</a></div>
 {% elif not jobs %}<div class="empty"><p style="font-size:15px;color:var(--fg);margin-bottom:4px">Noch keine Aufgaben</p>
 <p>Lege zuerst unter <a href="/remotes">Speicherorte</a> deine Server an, dann eine Aufgabe.</p>
-{% if can("jobs.create") %}<p><a class="btn pri" href="/job/new">{{ ICON.plus }} Neue Aufgabe</a></p>{% endif %}</div>
+{% if can("jobs.create") %}<p><a class="btn pri" href="/welcome">🧭 Einrichtungs-Assistent</a> <a class="btn" href="/job/new">{{ ICON.plus }} Neue Aufgabe</a></p>{% endif %}</div>
 {% else %}<form method="post" action="/jobs/bulk" class="selbar" id="jobsel-bar" hidden><input type="hidden" name="action"><b class="selcount">0 ausgewählt</b>
 {% if can("jobs.run") %}<button class="btn sm pri" data-a="run">{{ ICON.play }} Starten</button><button class="btn sm" data-a="solo" title="Ohne die Folgeaufgaben der Kette">▶ Nur diese</button>{% endif %}{% if can("jobs.dryrun") %}<button class="btn sm" data-a="dry">Testlauf</button>{% endif %}{% if can("jobs.run") %}<button class="btn sm" data-a="verify">🔎 Prüfen</button>{% endif %}
 {% if can("jobs.edit") %}<button class="btn sm" data-a="pause">Pausieren</button><button class="btn sm" data-a="resume">▶ Fortsetzen</button>{% endif %}{% if can("jobs.create") %}<button class="btn sm" data-a="duplicate">⧉ Duplizieren</button>{% endif %}
@@ -339,12 +342,14 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 {% for j in jobs %}<tr class="{{ 'paused' if j.is_paused }}"><td class="selc"><input type="checkbox" class="selbox" value="{{ j.id }}" aria-label="{{ j.name }}"></td>
 <td style="{{ 'padding-left:%dpx' % (10 + 22 * j.depth) if j.depth }}">{% if j.depth %}<span class="chain">↳</span>{% endif %}<a href="/job/{{ j.id }}" style="color:inherit;text-decoration:none"><span class="jobname">{{ j.name }}</span></a>{% if j.note %} <span class="notei" title="{{ j.note }}" aria-label="Notiz">📝</span>{% endif %}{% for t in j.tags %} <a class="jtag" href="/?tag={{ t|urlencode }}">#{{ t }}</a>{% endfor %}{% if j.is_paused %} <span class="tag pausetag" title="{{ 'von ' ~ j.paused_by if j.paused_by }}">{{ j.pause_text }}</span>{% endif %}
 <div class="path">{% if j.direction == "bisync" %}<span title="Zwei-Wege-Sync">{{ j.source }} ⇄ {{ j.eff_dest }}</span>{% else %}{{ j.source }} → {{ j.eff_dest }}{% endif %}</div>
+{% if j.dest_rows %}<div class="tgchips">{% for d in j.dest_rows %}<span class="tgchip {{ 'off' if not d.on else ('ok' if d.ok else ('bad' if d.ok == false else '')) }}" title="{{ d.dest }}{{ ' · ' ~ d.time if d.time }}{{ ' · ' ~ _('ausgeschaltet') if not d.on }}">{{ '⏸' if not d.on else ('✓' if d.ok else ('✗' if d.ok == false else '·')) }} {{ d.label }}</span>{% endfor %}
+{% if j.failed_dests and can("jobs.run") %}<form class="inline" method="post" action="/job/{{ j.id }}/run"><input type="hidden" name="failed_targets" value="1"><button class="btn sm" title="Nur die Ziele erneut spiegeln, die beim letzten Lauf fehlgeschlagen sind">↻ {{ _("Nur fehlgeschlagene Ziele ({0})", j.failed_dests|length) }}</button></form>{% endif %}</div>{% endif %}
 {% if j.direction == "bisync" and j.bisync_need_resync %}<small class="fehler">Zwei-Wege-Sync abgebrochen, bitte neu zusammenführen.</small>
 {% if can("jobs.run") and not j.running %}<form class="inline" method="post" action="/job/{{ j.id }}/resync" onsubmit="return confirm('Beide Seiten neu zusammenführen? Was nur auf einer Seite liegt, wird auf die andere kopiert. Gelöscht wird nichts.')"><button class="btn sm">Neu zusammenführen</button></form>{% endif %}<br>{% endif %}
 {% if j.delete_hold %}{% set h = j.delete_hold %}<div class="msg err" style="margin:6px 0;padding:8px 10px"><b>🛑 Angehalten: Löschwarnung</b><br><small>{{ _("{0} von {1} Dateien im Ziel würden gelöscht ({2} %, Grenze {3} %).", h.deleted, h.total, h.pct, h.threshold) }}</small>
 {% if can("jobs.approve") and not j.running %}<div style="margin-top:6px"><form class="inline" method="post" action="/job/{{ j.id }}/approve" data-q="{{ _('Wirklich freigeben? Der Lauf startet jetzt und löscht {0} Dateien im Ziel.', h.deleted) }}" onsubmit="return confirm(this.dataset.q)"><button class="btn sm del">Freigeben und spiegeln</button></form> <form class="inline" method="post" action="/job/{{ j.id }}/hold/dismiss"><button class="btn sm">Warnung verwerfen</button></form> <a class="btn sm" href="/job/{{ j.id }}/log">Details</a></div>{% endif %}</div>{% endif %}
 {% if j.retry_pending and not j.running %}<small class="mut" title="Nach einem Fehler">↻ {{ _("neuer Versuch {0} von {1} um {2}", j.retry_pending.attempt, j.retry_pending.of, j.retry_pending.at[11:16]) }}</small><br>{% endif %}
-<small>{% if j.direction == "bisync" %}⇄ Zwei-Wege · {% endif %}{% if j.n_select %}☑ nur {{ j.n_select }} {{ "Eintrag" if j.n_select == 1 else "Einträge" }} · {% endif %}{% if j.n_excludes %}{{ j.n_excludes }} Ausschlüsse · {% endif %}{% if j.no_delete and j.direction != "bisync" %}ohne Löschen · {% endif %}{% if j.n_dests %}<span title="Eine Quelle, mehrere Ziele">⇉ {{ _("+{0} Ziele", j.n_dests) }}</span> · {% endif %}{% if j.track_renames and j.track_renames != "off" and j.direction != "bisync" and not j.no_delete %}↪ Umbenennungen erkennen · {% endif %}{% if j.size_text %}📏 {{ j.size_text }} · {% endif %}{% if j.priority == "high" %}⬆ hohe Priorität · {% elif j.priority == "low" %}⬇ niedrige Priorität · {% endif %}{% if j.versioning %}Versionierung · {% endif %}{% if j.encrypt and j.direction != "bisync" %}<span title="Ziel verschlüsselt (rclone crypt)">🔒 verschlüsselt</span> · {% endif %}{% if j.verify and j.verify != "off" %}🔎 Prüflauf · {% endif %}{% if j.restore_test and j.restore_test != "off" and j.direction != "bisync" %}♻ Wiederherstellungs-Test · {% endif %}{% if j.delete_guard and j.direction != "bisync" %}🛡 Löschwarnung ab {{ j.delete_guard }} % · {% endif %}{% if j.retry %}↻ Wiederholen · {% endif %}{% if j.wol_mac %}⏰ Wake-on-LAN · {% endif %}{% if j.snapshot and j.snapshot != "off" %}📸 Snapshot · {% endif %}{% if j.window_text %}🕘 {{ j.window_text }} · {% endif %}{% if j.notify_summary %}🔔 {{ j.notify_summary }}{% endif %}{% if j.dry_run %} · nur Testlauf{% endif %}</small></td>
+<small>{% if j.direction == "bisync" %}⇄ Zwei-Wege · {% endif %}{% if j.n_select %}☑ nur {{ j.n_select }} {{ "Eintrag" if j.n_select == 1 else "Einträge" }} · {% endif %}{% if j.n_excludes %}{{ j.n_excludes }} Ausschlüsse · {% endif %}{% if j.no_delete and j.direction != "bisync" %}ohne Löschen · {% endif %}{% if j.n_dests %}<span title="Eine Quelle, mehrere Ziele">⇉ {{ _("+{0} Ziele", j.n_dests) }}</span> · {% endif %}{% if j.track_renames and j.track_renames != "off" and j.direction != "bisync" and not j.no_delete %}↪ Umbenennungen erkennen · {% endif %}{% if j.size_text %}📏 {{ j.size_text }} · {% endif %}{% if j.priority == "high" %}⬆ hohe Priorität · {% elif j.priority == "low" %}⬇ niedrige Priorität · {% endif %}{% if j.versioning %}Versionierung · {% endif %}{% if j.encrypt and j.direction != "bisync" %}<span title="Ziel verschlüsselt (rclone crypt)">🔒 verschlüsselt</span> · {% endif %}{% if j.verify and j.verify != "off" %}🔎 Prüflauf · {% endif %}{% if j.restore_test and j.restore_test != "off" and j.direction != "bisync" %}♻ Wiederherstellungs-Test{% if j.restore_text %} ({{ j.restore_text }}){% endif %} · {% endif %}{% if j.delete_guard and j.direction != "bisync" %}🛡 Löschwarnung ab {{ j.delete_guard }} % · {% endif %}{% if j.retry %}↻ Wiederholen · {% endif %}{% if j.wol_mac %}⏰ Wake-on-LAN · {% endif %}{% if j.snapshot and j.snapshot != "off" %}📸 Snapshot · {% endif %}{% if j.window_text %}🕘 {{ j.window_text }} · {% endif %}{% if j.notify_summary %}🔔 {{ j.notify_summary }}{% endif %}{% if j.dry_run %} · nur Testlauf{% endif %}</small></td>
 <td class="hide-sm">{% if j.trig == "after" %}{% if j.parent_name %}<span title="startet nach einer anderen Aufgabe">⛓ nach „{{ j.parent_name }}“</span><br><small>{{ "immer" if j.after_when == "always" else "nur bei Erfolg" }}{% if not j.enabled %} · <span class="fehler">aus</span>{% endif %}</small>{% else %}<span class="fehler">Vorgänger fehlt</span>{% endif %}
 {% elif j.trig == "time" and j.enabled and j.next_run %}{% if j.schedule_text %}{{ j.schedule_text }}{% else %}<code>{{ j.schedule }}</code>{% endif %}
 {% elif j.trig == "live" and j.enabled %}<span title="gleicht laufend Quelle und Ziel ab">⚡ {{ j.live_text }}</span><br><small>{{ j.live_full_text }}{% if j.next_run %}, nächster {{ j.next_run }}{% endif %}</small>{% if j.live_fail_count %}<br><small class="fehler">{{ j.live_fail_count }} Live-Läufe in Folge fehlgeschlagen</small>{% elif j.live_checked %}<br><small class="mut">zuletzt geprüft {{ j.live_checked[11:16] }}</small>{% endif %}
@@ -438,9 +443,62 @@ Vorhanden: {% for r in remotes %}<code>{{ r.name }}:</code> ({{ r.type }}) {% el
 <label class="check" style="margin-top:14px"><input type="checkbox" name="include_source_dir" id="incdir" {{ "checked" if job.include_source_dir }} onchange="destPreview()"> Quellordner selbst mitkopieren (im Ziel wird ein Ordner mit dem Namen der Quelle angelegt)</label>
 <div class="hint" id="incoff" style="display:none">Bei einer Auswahl aus: Die gewählten Ordner und Dateien landen direkt im Ziel, ohne den Quellordner darüber.</div>
 <div class="hint" id="destprev"></div>
-<div class="ow-only" id="xdest"><label for="extra_dests" style="margin-top:14px">Weitere Ziele (optional)</label>
-<textarea name="extra_dests" id="extra_dests" rows="2" placeholder="nas2:backup/www&#10;/data/usb/www">{{ job.extra_dests or '' }}</textarea>
-<div class="hint">Eine Quelle, mehrere Ziele: ein Ziel pro Zeile, höchstens 10. Jeder Lauf spiegelt nach dem Hauptziel nacheinander in jedes weitere Ziel, mit denselben Filtern und Optionen. Prüflauf, Wiederherstellungs-Test, Löschwarnung, Speicherprüfung und Snapshot gelten nur für das Hauptziel. Nicht zusammen mit Verschlüsselung.</div></div>
+<div class="ow-only" id="xdest"><label style="margin-top:14px">Weitere Ziele (optional)</label>
+<input type="hidden" name="extra_targets_json" id="extra_targets_json" value="{{ tg_init|tojson|forceescape }}">
+<style>.tgrow{border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--card2)}.tgrow.off{opacity:.6}.tgrow.dragging{opacity:.4}
+.tghead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tghead .handle{cursor:grab;color:var(--mut);font-size:16px}.tghead input[type=text]{flex:1 1 240px;min-width:0}
+.tgrow details{margin-top:6px}.tgrow summary{cursor:pointer;font-size:13px;color:var(--mut)}.tgst{font-size:12px}.tgst.ok{color:var(--ok)}.tgst.bad{color:var(--err)}</style>
+<div id="tglist"></div>
+<p style="margin:6px 0 0"><button type="button" class="btn sm" id="tgadd" onclick="tgAdd()">＋ Ziel hinzufügen</button> <span class="hint" style="display:inline" id="tgmax"></span></p>
+<label class="check" style="margin-top:8px"><input type="checkbox" name="dests_parallel" id="dests_parallel" {{ "checked" if job.dests_parallel }}> Weitere Ziele gleichzeitig spiegeln (sonst nacheinander in der angezeigten Reihenfolge)</label>
+<div class="hint">Eine Quelle, mehrere Ziele, höchstens 10. Jeder Lauf spiegelt nach dem Hauptziel in jedes eingeschaltete weitere Ziel, mit denselben Optionen. Jedes Ziel hat einen eigenen Haken „Quellordner selbst mitkopieren“ und eigene zusätzliche Ausschlüsse. Reihenfolge per Ziehen am ⠿ oder mit ↑ ↓. Ausgeschaltete Ziele bleiben gespeichert, werden aber übersprungen. Prüflauf, Wiederherstellungs-Test, Löschwarnung, Speicherprüfung und Snapshot gelten nur für das Hauptziel. Nicht zusammen mit Verschlüsselung.</div></div>
+<script>
+const TG={list:{{ tg_init|tojson }},st:{{ tg_status|tojson }},max:10,browse:{{ 'true' if can('remotes.browse') else 'false' }}};
+const TL={ok:'✓ zuletzt erfolgreich',bad:'✗ zuletzt fehlgeschlagen',drag:'Ziehen zum Sortieren',ontt:'Ziel einschalten oder ausschalten, ohne es zu löschen',on:'aktiv',
+  ph:'nas2:backup/www  oder  /data/usb/www',browse:'Durchsuchen',nameph:'Name (optional), z. B. USB-Platte',
+  incdir:'Quellordner selbst mitkopieren (im Ziel wird ein Ordner mit dem Namen der Quelle angelegt)',up:'nach oben',down:'nach unten',
+  cptt:'Ziel kopieren',cp:'Kopieren',rm:'Ziel entfernen',filters:'Eigene Filter für dieses Ziel',copy:' (Kopie)',
+  fhint:'Zusätzliche Ausschlüsse nur für dieses Ziel, ein Muster pro Zeile wie im Reiter Filter. Die Filter der Aufgabe gelten immer auch hier.'};
+function tgEsc(t){return String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function tgId(){let x;do{x='t'+Math.random().toString(16).slice(2,8).padEnd(6,'0')}while(TG.list.some(t=>t.id===x));return x}
+function tgSave(){fbEl('extra_targets_json').value=JSON.stringify(TG.list);const n=TG.list.length;fbEl('tgadd').disabled=n>=TG.max;
+  fbEl('tgmax').textContent=n>=TG.max?'Höchstens 10 weitere Ziele.':'';if(typeof upd==='function')upd()}
+function tgRead(){document.querySelectorAll('#tglist .tgrow').forEach((r,i)=>{const t=TG.list[i];if(!t)return;
+  t.dest=r.querySelector('.tgd').value.trim();t.name=r.querySelector('.tgn').value.trim();t.on=r.querySelector('.tgon').checked;
+  t.incdir=r.querySelector('.tgi').checked;t.excludes=r.querySelector('.tge').value});tgSave()}
+function tgRender(){const box=fbEl('tglist');box.innerHTML='';
+  TG.list.forEach((t,i)=>{const r=document.createElement('div');r.className='tgrow'+(t.on?'':' off');r.draggable=false;r.dataset.i=i;
+    const s=TG.st[t.id];const st=s&&s.code!==undefined&&s.code!==null?(s.code===0?'<span class="tgst ok" title="'+tgEsc(s.time)+'">'+TL.ok+'</span>':'<span class="tgst bad" title="'+tgEsc(s.time)+'">'+TL.bad+'</span>'):'';
+    const n=(t.excludes||'').split('\n').filter(x=>x.trim()&&!x.trim().startsWith('#')).length;
+    r.innerHTML='<div class="tghead"><span class="handle" title="'+TL.drag+'">⠿</span><b>'+(i+2)+'.</b>'+
+      '<label class="check" style="margin:0" title="'+TL.ontt+'"><input type="checkbox" class="tgon"'+(t.on?' checked':'')+'> '+TL.on+'</label>'+
+      '<input type="text" class="tgd" id="tgd_'+i+'" value="'+tgEsc(t.dest)+'" placeholder="'+TL.ph+'">'+
+      '<button type="button" class="btn sm tgb"'+(TG.browse?'':' style="display:none"')+'>'+TL.browse+'</button>'+st+'</div>'+
+      '<div class="tghead" style="margin-top:6px"><input type="text" class="tgn" value="'+tgEsc(t.name||'')+'" placeholder="'+TL.nameph+'" style="flex:0 1 220px">'+
+      '<label class="check" style="margin:0"><input type="checkbox" class="tgi"'+(t.incdir?' checked':'')+'> '+TL.incdir+'</label>'+
+      '<span style="flex:1"></span><span style="display:inline-flex;gap:6px;flex:0 0 auto"><button type="button" class="btn sm tgup" title="'+TL.up+'">↑</button><button type="button" class="btn sm tgdn" title="'+TL.down+'">↓</button>'+
+      '<button type="button" class="btn sm tgcp" title="'+TL.cptt+'">⧉ '+TL.cp+'</button><button type="button" class="btn sm del tgrm" title="'+TL.rm+'">✕</button></span></div>'+
+      '<details'+(n?' open':'')+'><summary>'+TL.filters+(n?' ('+n+')':'')+'</summary><textarea class="tge" rows="2" placeholder="*.tmp&#10;Videos/**">'+tgEsc(t.excludes||'')+'</textarea>'+
+      '<div class="hint">'+TL.fhint+'</div></details>';
+    r.querySelectorAll('input,textarea').forEach(x=>{x.addEventListener('input',tgRead);x.addEventListener('change',()=>{tgRead();r.classList.toggle('off',!r.querySelector('.tgon').checked)})});
+    r.querySelector('.tgb').onclick=()=>openFB('tgd_'+i);
+    r.querySelector('.tgd').addEventListener('input',tgRead);
+    r.querySelector('.tgup').onclick=()=>{if(i>0){tgRead();TG.list.splice(i-1,0,TG.list.splice(i,1)[0]);tgRender()}};
+    r.querySelector('.tgdn').onclick=()=>{if(i<TG.list.length-1){tgRead();TG.list.splice(i+1,0,TG.list.splice(i,1)[0]);tgRender()}};
+    r.querySelector('.tgcp').onclick=()=>{if(TG.list.length>=TG.max)return;tgRead();const c=Object.assign({},TG.list[i],{id:tgId(),name:(TG.list[i].name?TG.list[i].name+TL.copy:'')});TG.list.splice(i+1,0,c);tgRender();const d=fbEl('tgd_'+(i+1));if(d){d.focus();d.select()}};
+    r.querySelector('.tgrm').onclick=()=>{tgRead();TG.list.splice(i,1);tgRender()};
+    const h=r.querySelector('.handle');h.addEventListener('mousedown',()=>r.draggable=true);h.addEventListener('touchstart',()=>r.draggable=true,{passive:true});
+    r.addEventListener('dragstart',e=>{tgRead();r.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(i))});
+    r.addEventListener('dragend',()=>{r.draggable=false;r.classList.remove('dragging')});
+    r.addEventListener('dragover',e=>{e.preventDefault()});
+    r.addEventListener('drop',e=>{e.preventDefault();const from=+e.dataTransfer.getData('text/plain');const to=i;if(isNaN(from)||from===to)return;
+      TG.list.splice(to,0,TG.list.splice(from,1)[0]);tgRender()});
+    box.append(r)});
+  tgSave()}
+function tgAdd(){if(TG.list.length>=TG.max)return;tgRead();TG.list.push({id:tgId(),dest:'',on:true,incdir:!!(fbEl('incdir')&&fbEl('incdir').checked),excludes:'',name:''});tgRender();
+  const d=fbEl('tgd_'+(TG.list.length-1));if(d)d.focus()}
+document.addEventListener('DOMContentLoaded',()=>{tgRender();const f=fbEl('jobform');if(f)f.addEventListener('submit',tgRead,true)});
+</script>
 {% if can("jobs.preview") %}<p style="margin:10px 0 0"><button type="button" class="btn" onclick="pvOpen()">🗂 Vorschau der Ordnerstruktur</button> <button type="submit" form="jobform" class="btn" formaction="{{ "/job/" ~ job_id ~ "/preview/page" if job_id else "/job/preview/page" }}" formmethod="post" formtarget="_blank" formnovalidate>📂 Ergebnis im Browser öffnen</button> <span class="hint" style="display:inline">Zeigt, wie das Ziel nach dem nächsten Lauf aussieht. Es wird nichts kopiert oder gelöscht.</span></p>
 <dialog id="pvdlg" class="pvdlg"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Vorschau der Ordnerstruktur</h3><button type="button" class="btn sm" onclick="document.getElementById('pvdlg').close()">Schließen</button></div>
 <div id="pvbody" style="margin-top:12px"></div></dialog>
@@ -821,11 +879,47 @@ document.getElementById('spdhint').textContent={gentle:'Schont Server, Platten u
 <option value="off" {{ "selected" if (job.restore_test or "off") == "off" }}>aus</option>
 <option value="always" {{ "selected" if job.restore_test == "always" }}>nach jedem Lauf</option>
 <option value="weekly" {{ "selected" if job.restore_test == "weekly" }}>höchstens einmal in der Woche</option>
-<option value="monthly" {{ "selected" if job.restore_test == "monthly" }}>höchstens einmal im Monat</option></select></div>
+<option value="monthly" {{ "selected" if job.restore_test == "monthly" }}>höchstens einmal im Monat</option>
+<option value="schedule" {{ "selected" if job.restore_test == "schedule" }}>nach eigenem Zeitplan</option></select></div>
 <div style="flex:0 0 160px"><label for="restore_files">Dateien pro Test</label><input type="text" inputmode="numeric" name="restore_files" id="restore_files" value="{{ job.restore_files or '' }}" placeholder="5"></div>
 <div style="flex:0 0 200px"><label for="restore_max_mb">Größte Datei (MB)</label><input type="text" inputmode="numeric" name="restore_max_mb" id="restore_max_mb" value="{{ job.restore_max_mb or '' }}" placeholder="100"></div>
 </div>
+<div class="ow-only" id="rsched" style="margin-top:6px">
+<div class="row"><div style="flex:0 0 220px"><label for="restore_every">Wie oft</label><select name="restore_every" id="restore_every" onchange="rsShow()">
+{% for k, l in [("daily", "täglich"), ("weekly", "wöchentlich"), ("monthly", "monatlich"), ("quarterly", "vierteljährlich"), ("halfyear", "halbjährlich"), ("yearly", "jährlich")] %}<option value="{{ k }}" {{ "selected" if (job.restore_every or "weekly") == k }}>{{ l }}</option>{% endfor %}</select></div>
+<div style="flex:0 0 130px"><label for="restore_time">Uhrzeit</label><input type="time" name="restore_time" id="restore_time" value="{{ job.restore_time or '04:00' }}"></div>
+<div style="flex:0 0 190px" id="rs_md"><label for="restore_monthday">Tag</label><select name="restore_monthday" id="restore_monthday" onchange="rsShow()">
+<option value="first" {{ "selected" if job.restore_monthday == "first" }}>erster Wochentag im Monat</option>{% for d in range(1, 29) %}<option value="{{ d }}" {{ "selected" if (job.restore_monthday or "1")|string == d|string }}>{{ _("am {0}.", d) }}</option>{% endfor %}</select></div>
+<div style="flex:0 0 170px" id="rs_wd"><label for="restore_weekday">Wochentag</label><select name="restore_weekday" id="restore_weekday">
+{% for d in ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"] %}<option value="{{ loop.index0 }}" {{ "selected" if (job.restore_weekday or "0")|string == loop.index0|string }}>{{ d }}</option>{% endfor %}</select></div>
+<div style="flex:0 0 190px" id="rs_mo"><label for="restore_month">ab Monat</label><select name="restore_month" id="restore_month">
+{% for m in ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"] %}<option value="{{ loop.index }}" {{ "selected" if (job.restore_month or "1")|string == loop.index|string }}>{{ m }}</option>{% endfor %}</select></div></div>
+<div class="hint">Läuft unabhängig vom Spiegeln zur gewählten Zeit, auch bei manuellen Aufgaben. Vierteljährlich, halbjährlich und jährlich zählen ab dem gewählten Monat. Wartungsmodus und Pause halten den geplanten Test an.</div></div>
+<div class="row ow-only" style="margin-top:6px"><div style="flex:0 0 280px"><label for="restore_scope">Welche Dateien</label><select name="restore_scope" id="restore_scope" onchange="rsShow()">
+<option value="random" {{ "selected" if job.restore_scope != "folder" }}>zufällig aus dem ganzen Ziel</option><option value="folder" {{ "selected" if job.restore_scope == "folder" }}>aus einem bestimmten Ordner</option></select></div>
+<div style="flex:1 1 300px" id="rs_path"><label for="restore_path">Ordner (relativ zum Ziel)</label><div class="row" style="flex-direction:row"><input type="text" name="restore_path" id="restore_path" value="{{ job.restore_path or '' }}" placeholder="z. B. Fotos/2026">
+<button type="button" class="btn" style="flex:0 0 auto{{ ';display:none' if not can('remotes.browse') }}" onclick="rsBrowse()">Durchsuchen</button></div>
+<label class="check" style="margin-top:6px"><input type="checkbox" name="restore_folder_all" {{ "checked" if job.restore_folder_all }}> alle Dateien des Ordners testen (höchstens 1000), statt nur „Dateien pro Test“ zufällig</label></div>
+<div style="flex:0 0 280px"><label for="restore_notify">Benachrichtigung</label><select name="restore_notify" id="restore_notify">
+<option value="job" {{ "selected" if (job.restore_notify or "job") == "job" }}>wie bei der Aufgabe eingestellt</option><option value="never" {{ "selected" if job.restore_notify == "never" }}>nie</option>
+<option value="fail" {{ "selected" if job.restore_notify == "fail" }}>nur bei Fehler</option><option value="warn" {{ "selected" if job.restore_notify == "warn" }}>bei Fehler und Warnung</option>
+<option value="always" {{ "selected" if job.restore_notify == "always" }}>immer</option></select>
+<div class="hint">Gilt für den geplanten und den von Hand gestarteten Test. Warnung: nichts zum Testen gefunden oder Dateien übersprungen. Gesendet wird über die Kanäle der Aufgabe.</div></div></div>
+<script>function rsShow(){const v=fbEl('restore_test').value,e=fbEl('restore_every').value,on=v!=='off';fbEl('rsched').style.display=v==='schedule'?'':'none';
+ fbEl('rs_md').style.display=['monthly','quarterly','halfyear','yearly'].includes(e)?'':'none';
+ fbEl('rs_wd').style.display=e==='weekly'||(['monthly','quarterly','halfyear','yearly'].includes(e)&&fbEl('restore_monthday').value==='first')?'':'none';
+ fbEl('rs_mo').style.display=['quarterly','halfyear','yearly'].includes(e)?'':'none';fbEl('rs_path').style.display=fbEl('restore_scope').value==='folder'?'':'none'}
+function rsBrowse(){const d=fbEl('dest').value.trim();if(!d){alert('Bitte zuerst das Ziel eintragen.');return}
+ let h=fbEl('rs_tmp');if(!h){h=document.createElement('input');h.type='hidden';h.id='rs_tmp';document.body.append(h);
+  h.addEventListener('input',()=>{const base=fbEl('dest').value.trim().replace(/\/+$/,'');let v=h.value;if(v.startsWith(base))v=v.slice(base.length);fbEl('restore_path').value=v.replace(/^\/+|\/+$/g,'')})}
+ const p=fbEl('restore_path').value.trim();h.value=p?d.replace(/\/+$/,'')+'/'+p:d;openFB('rs_tmp')}
+document.addEventListener('DOMContentLoaded',()=>{fbEl('restore_test').addEventListener('change',rsShow);rsShow()});</script>
 <div class="hint">Holt nach einem erfolgreichen Lauf ein paar zufällig gewählte Dateien aus dem Ziel zurück (bei Verschlüsselung entschlüsselt) und vergleicht sie Byte für Byte mit der Quelle. So weißt du, dass sich das Backup im Ernstfall wirklich zurückspielen lässt. Fehler machen den Lauf zum Fehler und lösen die Benachrichtigung aus. „Wiederherstellung testen“ im Log startet den Test jederzeit von Hand.</div>
+<div class="row" style="margin-top:6px"><div style="flex:0 0 280px"><label for="usage_track">Speicherverbrauch aufzeichnen</label><select name="usage_track" id="usage_track">
+<option value="off" {{ "selected" if (job.usage_track or "off") == "off" }}>aus</option><option value="run" {{ "selected" if job.usage_track == "run" }}>nach jedem erfolgreichen Lauf</option>
+<option value="daily" {{ "selected" if job.usage_track == "daily" }}>höchstens einmal am Tag</option><option value="weekly" {{ "selected" if job.usage_track == "weekly" }}>höchstens einmal in der Woche</option></select></div>
+<div><div class="hint" style="margin-top:28px">Misst nach dem Lauf die Größe jedes Ziels (Hauptziel und weitere Ziele) und zeichnet sie als Diagramm auf: Log → 📈 Speicherverlauf. Die Messung liest einmal alle Dateien im Ziel und läuft im Hintergrund.</div></div></div>
+
 <div class="row ow-only" style="margin-top:6px"><div style="flex:0 0 220px"><label for="delete_guard">Löschwarnung ab (% der Dateien)</label><input type="text" inputmode="numeric" name="delete_guard" id="delete_guard" value="{{ job.delete_guard or '' }}" placeholder="aus, z. B. 20"></div>
 <div style="flex:0 0 220px"><label for="delete_guard_min">und mindestens (Dateien)</label><input type="text" inputmode="numeric" name="delete_guard_min" id="delete_guard_min" value="{{ job.delete_guard_min or '10' }}"></div>
 <div><div class="hint" style="margin-top:28px">Vor jedem echten Lauf spielt MirrorSync den Abgleich als Test durch. Würden so viele Dateien im Ziel gelöscht, hält der Lauf an, nichts wird verändert, und du bekommst eine Nachricht. Erst nach deiner Freigabe läuft er. Schützt vor Ransomware und einer versehentlich leeren Quelle. Kostet pro Lauf einen zusätzlichen Testlauf.</div></div></div>
@@ -982,7 +1076,7 @@ function fbEl(id){return document.getElementById(id)}
 function openFB(mode){const src=fbEl('source').value.trim();
   if(mode==='ex'&&!src){alert('Bitte zuerst die Quelle eintragen.');return}
   FB.mode=mode;FB.root=mode==='ex'?src.replace(/\/+$/,'')||src:'';if(mode==='source')selInit();
-  fbEl('fbtitle').textContent=mode==='source'?'Quelle wählen':mode==='dest'?'Ziel wählen':'Ausschlüsse wählen';
+  fbEl('fbtitle').textContent=mode==='source'?'Quelle wählen':(mode==='dest'||mode.startsWith('tgd_'))?'Ziel wählen':'Ausschlüsse wählen';
   fbEl('fbq').value='';document.body.classList.add('fb-open');fbEl('fbpanel').setAttribute('aria-hidden','false');
   const start=mode==='ex'?src:fbEl(mode).value.trim();fbLoad(start)}
 function closeFB(){document.body.classList.remove('fb-open');fbEl('fbpanel').setAttribute('aria-hidden','true');FB.mode=null}
@@ -1096,24 +1190,32 @@ const h=location.hash.slice(1),he=h&&document.getElementById(h),hc=he&&he.closes
 {% if error %}const bad=F.querySelector('fieldset [data-tab] .fehler, fieldset [data-tab] :invalid');if(bad&&bad.closest('[data-tab]'))start=bad.closest('[data-tab]').dataset.tab;{% endif %}
 jtShow(start,true);if(hc)setTimeout(()=>he.scrollIntoView({block:'start'}),50);})();
 </script>
+{% if del_check and can("jobs.preview") and editable %}<dialog id="deldlg" class="pvdlg"><h3 style="margin:0 0 6px">🗑 Beim nächsten Lauf würde im Ziel gelöscht</h3>
+<p id="delsum" style="margin:0 0 8px"></p><div id="dellist" style="max-height:50vh;overflow:auto;font:12.5px ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--bd);border-radius:8px;padding:8px 10px;background:var(--card2)"></div>
+<p class="hint">Das ist eine Vorschau für das Hauptziel mit den neuen Einstellungen, es wurde nichts verändert. Prüfe vor allem, ob Quelle, Ziel und Filter stimmen.</p>
+<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn" id="delback">Zurück und ändern</button><button type="button" class="btn del" id="delgo">Trotzdem speichern</button></div></dialog>
+<script>(()=>{const f=document.getElementById('jobform');if(!f)return;const KEYS=['source','dest','selection','excludes','include_source_dir','delete_excluded','no_delete','direction','min_size','max_size','compare'];
+const snap=()=>{const d=new FormData(f);return KEYS.map(k=>k+'='+(d.getAll(k).join('|'))).join('&')};const first=snap();let pass=false;
+const hb=n=>{const u=['B','KB','MB','GB','TB'];let i=0;n=+n||0;while(n>=1024&&i<4){n/=1024;i++}return (i?n.toFixed(1):n.toFixed(0)).replace('.',',')+' '+u[i]};
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+f.addEventListener('submit',async e=>{const sub=e.submitter;if(pass||(sub&&sub.hasAttribute('formaction')))return;
+  const d=new FormData(f);if(d.get('direction')==='bisync'||!d.get('source')||!d.get('dest'))return;
+  {% if job_id %}if(snap()===first)return;{% endif %}
+  e.preventDefault();const btns=f.querySelectorAll('button');btns.forEach(b=>b.disabled=true);const old=sub?sub.textContent:'';if(sub)sub.textContent='Prüfe, was gelöscht würde …';
+  let j=null;try{const r=await fetch('{{ "/job/" ~ job_id ~ "/preview" if job_id else "/job/preview" }}',{method:'POST',body:d,headers:{Accept:'application/json'}});j=await r.json()}catch(x){j=null}
+  btns.forEach(b=>b.disabled=false);if(sub)sub.textContent=old;
+  const go=()=>{pass=true;if(f.requestSubmit)f.requestSubmit(sub||undefined);else f.submit()};
+  if(!j||!j.ok||!j.deleted_count){go();return}
+  const dl=document.getElementById('deldlg');document.getElementById('delsum').textContent=j.deleted_count+' Dateien ('+hb(j.deleted_bytes)+') würden in '+j.dest+' gelöscht.';
+  document.getElementById('dellist').innerHTML=j.deleted.map(x=>'− '+esc(x.path)+' <span class="mut">('+hb(x.size)+')</span>').join('<br>')+(j.deleted_count>j.deleted.length?'<br>… '+(j.deleted_count-j.deleted.length)+' weitere':'');
+  document.getElementById('delback').onclick=()=>dl.close();document.getElementById('delgo').onclick=()=>{dl.close();go()};dl.showModal()});
+})()</script>{% endif %}
 {% endblock %}""",
 
-"log.html": r"""{% extends "base.html" %}{% block title %}{{ job.name }}<script>(()=>{const f=document.getElementById('cmpform');if(!f)return;const b=document.getElementById('cmpbtn');
-const boxes=[...document.querySelectorAll('.cmpbox')];const upd=()=>{const on=boxes.filter(x=>x.checked);b.disabled=on.length!==2;
- boxes.forEach(x=>{x.disabled=!x.checked&&on.length>=2})};boxes.forEach(x=>x.onchange=upd);
-f.onsubmit=e=>{const on=boxes.filter(x=>x.checked).map(x=>x.value).sort();if(on.length!==2){e.preventDefault();return}
- f.innerHTML='';[['a',on[0]],['b',on[1]]].forEach(([k,v])=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.append(i)})}})()</script>
-{% endblock %}{% block subtitle %}<p class="path">{{ job.source }} {{ "⇄" if job.direction == "bisync" else "→" }} {{ job.dest }}</p><script>(()=>{const f=document.getElementById('cmpform');if(!f)return;const b=document.getElementById('cmpbtn');
-const boxes=[...document.querySelectorAll('.cmpbox')];const upd=()=>{const on=boxes.filter(x=>x.checked);b.disabled=on.length!==2;
- boxes.forEach(x=>{x.disabled=!x.checked&&on.length>=2})};boxes.forEach(x=>x.onchange=upd);
-f.onsubmit=e=>{const on=boxes.filter(x=>x.checked).map(x=>x.value).sort();if(on.length!==2){e.preventDefault();return}
- f.innerHTML='';[['a',on[0]],['b',on[1]]].forEach(([k,v])=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.append(i)})}})()</script>
+"log.html": r"""{% extends "base.html" %}{% block title %}{{ job.name }}
+{% endblock %}{% block subtitle %}<p class="path">{{ job.source }} {{ "⇄" if job.direction == "bisync" else "→" }} {{ job.dest }}</p>
 {% endblock %}
-{% block actions %}{% if can("jobs.restore") and job.versioning %}<a class="btn" href="/job/{{ job_id }}/versions">🗑 Papierkorb</a>{% endif %}{% if can("jobs.preview") %}<a class="btn" href="/job/{{ job_id }}/usage">📊 Platzbedarf</a>{% endif %}{% if can("jobs.preview") %}<a class="btn" href="/job/{{ job_id }}/duplicates" title="Doppelte Dateien in Quelle oder Ziel finden">♊ Doppelte</a>{% endif %}<script>(()=>{const f=document.getElementById('cmpform');if(!f)return;const b=document.getElementById('cmpbtn');
-const boxes=[...document.querySelectorAll('.cmpbox')];const upd=()=>{const on=boxes.filter(x=>x.checked);b.disabled=on.length!==2;
- boxes.forEach(x=>{x.disabled=!x.checked&&on.length>=2})};boxes.forEach(x=>x.onchange=upd);
-f.onsubmit=e=>{const on=boxes.filter(x=>x.checked).map(x=>x.value).sort();if(on.length!==2){e.preventDefault();return}
- f.innerHTML='';[['a',on[0]],['b',on[1]]].forEach(([k,v])=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;f.append(i)})}})()</script>
+{% block actions %}{% if can("jobs.restore") and job.versioning %}<a class="btn" href="/job/{{ job_id }}/versions">🗑 Papierkorb</a>{% endif %}{% if can("jobs.preview") %}<a class="btn" href="/job/{{ job_id }}/usage">📊 Platzbedarf</a>{% endif %}{% if can("jobs.preview") %}<a class="btn" href="/job/{{ job_id }}/duplicates" title="Doppelte Dateien in Quelle oder Ziel finden">♊ Doppelte</a>{% endif %}
 {% endblock %}
 {% block body %}{% if msg %}<div class="msg ok flash" role="status">{{ msg }}</div>{% endif %}
 {% if job.delete_hold %}{% set h = job.delete_hold %}<div class="card" style="border-color:var(--err)"><h2>🛑 Angehalten: Löschwarnung</h2>
@@ -1131,7 +1233,7 @@ f.onsubmit=e=>{const on=boxes.filter(x=>x.checked).map(x=>x.value).sort();if(on.
 <div>{% if running %}{% if can("jobs.run") %}<form class="inline" method="post" action="/job/{{ job_id }}/stop"><button class="btn del">Stopp</button></form>{% endif %}
 {% else %}{% if can("jobs.run") %}<form class="inline" method="post" action="/job/{{ job_id }}/run"><button class="btn pri" {% if follower_names %}title="{{ _('Danach laufen: {0}', follower_names|join(', ')) }}"{% endif %}>Jetzt spiegeln</button></form>{% if follower_names %}<form class="inline" method="post" action="/job/{{ job_id }}/run"><input type="hidden" name="solo" value="1"><button class="btn" title="Nur diese Aufgabe starten, ohne die Folgeaufgaben der Kette">▶ Nur diese Aufgabe</button></form>{% endif %}{% endif %}
 {% if can("jobs.dryrun") %}<form class="inline" method="post" action="/job/{{ job_id }}/run"><input type="hidden" name="dry" value="1"><button class="btn">Testlauf</button></form>{% endif %}
-{% if can("jobs.run") %}<form class="inline" method="post" action="/job/{{ job_id }}/verify"><button class="btn" title="Quelle und Ziel vergleichen, ohne etwas zu ändern">🔎 Jetzt prüfen</button></form>{% endif %}{% if can("jobs.run") and job.direction != "bisync" %}<form class="inline" method="post" action="/job/{{ job_id }}/restoretest"><button class="btn" title="Ein paar zufällige Dateien aus dem Ziel zurückholen und mit der Quelle vergleichen">♻ Wiederherstellung testen</button></form>{% endif %}{% endif %}
+{% if can("jobs.run") %}<form class="inline" method="post" action="/job/{{ job_id }}/verify"><button class="btn" title="Quelle und Ziel vergleichen, ohne etwas zu ändern">🔎 Jetzt prüfen</button></form>{% endif %}{% if can("jobs.run") and job.direction != "bisync" %}<form class="inline" method="post" action="/job/{{ job_id }}/restoretest"><button class="btn" title="Ein paar zufällige Dateien aus dem Ziel zurückholen und mit der Quelle vergleichen">♻ Wiederherstellung testen</button></form>{% endif %}{% endif %}{% if failed_dests and can("jobs.run") %}<form class="inline" method="post" action="/job/{{ job_id }}/run"><input type="hidden" name="failed_targets" value="1"><button class="btn" title="Nur die Ziele erneut spiegeln, die beim letzten Lauf fehlgeschlagen sind">↻ {{ _("Nur fehlgeschlagene Ziele ({0})", failed_dests|length) }}</button></form>{% endif %}{% if can("jobs.logs") %}<a class="btn" href="/job/{{ job_id }}/storage" title="Speicherverbrauch der Ziele über die Zeit">📈 Speicherverlauf</a>{% endif %}
 {% if current %}<a class="btn" href="/job/{{ job_id }}/run/{{ current }}">Ganzes Log mit Filter</a>{% endif %}
 <a class="btn" href="/">Zurück</a></div></div>
 {% if current %}{% set lv_url = "/job/" ~ job_id ~ "/run/" ~ current ~ "/tail" %}{% set lv_dl = "/job/" ~ job_id ~ "/run/" ~ current ~ "/download" %}{% set lv_live = running %}{% set lv_init = none %}{% set lv_pos = none %}{% set lv_levels = true %}{% set lv_reload = true %}{% include "logview.html" %}{% else %}<div class="empty">Noch kein Lauf.</div>{% endif %}
@@ -2012,6 +2114,15 @@ document.addEventListener('click',e=>{const a=e.target.closest('.setres a');if(a
 <div class="hint">{% for c, l in cron_presets %}<a href="#" class="chip" onclick="this.closest('form').autobackup_schedule.value='{{ c }}';return false">{{ l }}</a> {% endfor %}{% if ab.next %}<br>Nächste Sicherung: {{ ab.next }}{% endif %}</div></div>
 <div><label>Zielordner im Container</label><input type="text" name="autobackup_dir" value="{{ ab.autobackup_dir }}" placeholder="{{ ab.default_dir }}">
 <div class="hint">Leer = <code>{{ ab.default_dir }}</code>. Für eine Kopie außerhalb von config z. B. <code>/backups</code> als Volume einbinden.</div></div></div>
+<div class="section"><h3 id="abchange">Nach jeder Änderung sichern</h3>
+<label class="check"><input type="checkbox" name="autobackup_on_change" {{ "checked" if ab.autobackup_on_change }}> Zusätzlich nach jeder Änderung an Aufgaben, Speicherorten, Benutzern, Rollen oder Einstellungen sichern</label>
+<div class="row"><div style="flex:0 0 260px"><label>Warten nach der letzten Änderung (Minuten)</label><input type="number" name="autobackup_delay" min="1" max="1440" value="{{ ab.autobackup_delay or 2 }}"></div>
+<div><div class="hint" style="margin-top:28px">Mehrere Änderungen kurz hintereinander ergeben eine Sicherung. Läuft auch, wenn der Zeitplan oben aus ist.{% if ab.change_next %} {{ _("Nächste Sicherung nach Änderung: {0}", ab.change_next) }}{% endif %}</div></div></div></div>
+<div class="section"><h3 id="abremote">Zusätzlich auf ein Ziel kopieren</h3>
+<div class="row"><div style="flex:1 1 320px"><label>Ziel (Speicherort oder Ordner)</label><input type="text" name="autobackup_remote" value="{{ ab.autobackup_remote or '' }}" placeholder="z. B. nas:backup/mirrorsync">
+<div class="hint">Jede neue Sicherung wird zusätzlich dorthin hochgeladen (rclone), z. B. auf das NAS oder in die Cloud, damit sie einen Ausfall des Docker-Hosts übersteht. Leer = nur lokal. Mit Passwort oben verschlüsselt.</div></div>
+<div style="flex:0 0 240px"><label>Dort behalten (Anzahl)</label><input type="number" name="autobackup_remote_keep" min="0" value="{{ ab.autobackup_remote_keep or 0 }}"><div class="hint">0 = wie lokal.</div></div></div>
+{% if ab.status.remote %}<small class="mut">{{ _("Zuletzt hochgeladen nach {0}", ab.status.remote) }}</small>{% endif %}</div>
 <div class="row"><div><label>Behalten: Anzahl Sicherungen</label><input type="number" name="autobackup_keep" min="0" value="{{ ab.autobackup_keep }}"></div>
 <div><label>Behalten: höchstens Tage</label><input type="number" name="autobackup_days" min="0" value="{{ ab.autobackup_days }}"></div></div>
 <div class="hint">0 = keine Grenze. Gilt nur für automatische Sicherungen, die neueste bleibt immer erhalten.</div>
@@ -2232,6 +2343,216 @@ window.ui=SwaggerUIBundle({url:'/api/v1/openapi.json',dom_id:'#ui',deepLinking:t
 {% else %}<p class="mut">In den aufbewahrten Logs wurde nichts übertragen.</p>{% endif %}</div>
 {% endblock %}""",
 
+"storage.html": r"""{% extends "base.html" %}{% block title %}Speicherverlauf: {{ job.name }}{% endblock %}
+{% block subtitle %}<p>Wie viel Platz die Ziele dieser Aufgabe über die Zeit belegen.</p>{% endblock %}
+{% block actions %}<a class="btn" href="/job/{{ job_id }}/log">Log</a><a class="btn" href="/job/{{ job_id }}">Aufgabe</a>{% endblock %}
+{% block body %}{% if msg %}<div class="msg ok flash" role="status">{{ msg }}</div>{% endif %}
+<style>:root{--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
+:root[data-theme=dark]{--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}}
+.uchart{position:relative;width:100%}.uchart svg{width:100%;height:300px;display:block;overflow:visible}.uchart .grid line{stroke:var(--bd)}.uchart text{fill:var(--mut);font-size:11px}
+.utip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--bd2);border-radius:8px;padding:6px 10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;display:none;z-index:2}
+.uleg{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 0;font-size:13px}.uleg span{display:inline-flex;align-items:center;gap:6px}.uleg i{width:14px;height:3px;border-radius:2px;display:inline-block}</style>
+<div class="card"><div class="card-head"><div><h2>📈 Speicherverbrauch über die Zeit</h2>
+<p class="mut" style="margin:0">{% if meas.state == "läuft" %}{{ _("Messung läuft seit {0} …", meas.started[11:16]) }}{% elif meas.done %}{{ _("Zuletzt gemessen {0}.", meas.done|dt) }}{% else %}Gemessen wird mit rclone size: Größe und Anzahl der Dateien in jedem Ziel (Hauptziel und eingeschaltete weitere Ziele).{% endif %}</p></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">{% if can("jobs.preview") and meas.state != "läuft" %}<form method="post" class="inline"><input type="hidden" name="action" value="measure"><button class="btn pri">Jetzt messen</button></form>{% endif %}
+{% if can("jobs.edit") %}<form method="post" class="inline" style="display:flex;gap:6px;align-items:center"><input type="hidden" name="action" value="track"><label for="usage_track" style="margin:0">Automatisch messen</label><select name="usage_track" id="usage_track" onchange="this.form.submit()" style="width:auto">
+<option value="off" {{ "selected" if track == "off" }}>aus</option><option value="run" {{ "selected" if track == "run" }}>nach jedem erfolgreichen Lauf</option>
+<option value="daily" {{ "selected" if track == "daily" }}>höchstens einmal am Tag</option><option value="weekly" {{ "selected" if track == "weekly" }}>höchstens einmal in der Woche</option></select></form>{% endif %}</div></div>
+{% if meas.state == "fehler" %}<div class="msg err">{{ meas.error }}</div>{% endif %}
+{% if series %}<div class="uchart" id="uchart"><svg id="usvg" role="img" aria-label="Speicherverbrauch je Ziel über die Zeit"></svg><div class="utip" id="utip"></div></div>
+<div class="uleg" id="uleg"></div>
+<h3 style="margin-top:18px">Je Ziel</h3>
+<table><tr><th>Ziel</th><th class="num">Belegt</th><th class="num hide-sm">Dateien</th><th class="num">7 Tage</th><th class="num hide-sm">30 Tage</th><th class="hide-sm">Stand</th></tr>
+{% for x in series %}<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--s{{ (loop.index0 % 8) + 1 }});margin-right:6px"></span><b>{{ x.label }}</b>{% if not x.active %} <small class="mut">(nicht mehr aktiv)</small>{% endif %}<div class="path">{{ x.dest }}</div></td>
+<td class="num">{{ x.bytes_text }}</td><td class="num hide-sm">{{ x.files }}</td>
+<td class="num">{% if x.d7 is not none %}{{ ("+" if x.d7 >= 0 else "−") ~ (x.d7|abs)|hbytes }}{% else %}–{% endif %}</td><td class="num hide-sm">{% if x.d30 is not none %}{{ ("+" if x.d30 >= 0 else "−") ~ (x.d30|abs)|hbytes }}{% else %}–{% endif %}</td><td class="hide-sm"><small class="mut">{{ x.at }}</small></td></tr>{% endfor %}</table>
+{% if can("jobs.edit") %}<form method="post" style="margin-top:10px" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Den gesamten Speicherverlauf dieser Aufgabe löschen?') }}"><input type="hidden" name="action" value="clear"><button class="btn sm del">Verlauf löschen</button></form>{% endif %}
+<script>(()=>{const S={{ series|tojson }};const svg=document.getElementById('usvg'),tip=document.getElementById('utip'),box=document.getElementById('uchart');
+const NS='http://www.w3.org/2000/svg';const el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
+const hb=n=>{const u=['B','KB','MB','GB','TB','PB'];let i=0;n=+n||0;while(Math.abs(n)>=1024&&i<u.length-1){n/=1024;i++}return (i?n.toFixed(n>=100?0:1):n.toFixed(0)).replace('.',',')+' '+u[i]};
+const fd=t=>new Date(t*1000).toLocaleDateString(undefined,{day:'2-digit',month:'2-digit',year:'2-digit'});
+const col=i=>'var(--s'+((i%8)+1)+')';const dash=i=>i>=8?'5 4':'';
+function draw(){svg.innerHTML='';const W=box.clientWidth||600,H=300,L=64,R=12,T=10,B=26;
+  const all=S.flatMap(s=>s.pts);let t0=Math.min(...all.map(p=>p[0])),t1=Math.max(...all.map(p=>p[0]));if(t1===t0){t0-=86400;t1+=86400}
+  let ymax=Math.max(...all.map(p=>p[1]),1);const step=Math.pow(1024,Math.floor(Math.log(ymax)/Math.log(1024)));let nice=Math.ceil(ymax/step/4)*step;ymax=nice*4;
+  const x=t=>L+(t-t0)/(t1-t0)*(W-L-R),y=v=>T+(1-v/ymax)*(H-T-B);
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);const g=el('g',{class:'grid'});svg.append(g);
+  for(let i=0;i<=4;i++){const v=nice*i;g.append(el('line',{x1:L,x2:W-R,y1:y(v),y2:y(v)}));const tx=el('text',{x:L-8,y:y(v)+4,'text-anchor':'end'});tx.textContent=hb(v);svg.append(tx)}
+  const n=Math.min(6,Math.max(2,Math.floor((W-L)/110)));for(let i=0;i<=n;i++){const t=t0+(t1-t0)*i/n;const tx=el('text',{x:x(t),y:H-6,'text-anchor':i===0?'start':i===n?'end':'middle'});tx.textContent=fd(t);svg.append(tx)}
+  S.forEach((s,i)=>{const d=s.pts.map((p,k)=>(k?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join(' ');
+    svg.append(el('path',{d,fill:'none',stroke:col(i),'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':dash(i)}));
+    if(s.pts.length<=40)s.pts.forEach(p=>svg.append(el('circle',{cx:x(p[0]),cy:y(p[1]),r:3,fill:col(i),stroke:'var(--card)','stroke-width':2})))});
+  const cross=el('line',{y1:T,y2:H-B,stroke:'var(--mut)','stroke-width':1,'stroke-dasharray':'3 3',visibility:'hidden'});svg.append(cross);
+  const ov=el('rect',{x:L,y:T,width:W-L-R,height:H-T-B,fill:'transparent'});svg.append(ov);
+  ov.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect();const px=(e.clientX-r.left)*(W/r.width);const t=t0+(px-L)/(W-L-R)*(t1-t0);
+    const rows=S.map((s,i)=>{let best=s.pts[0];s.pts.forEach(p=>{if(Math.abs(p[0]-t)<Math.abs(best[0]-t))best=p});return [s,i,best]});
+    const near=rows.reduce((a,b)=>Math.abs(b[2][0]-t)<Math.abs(a[2][0]-t)?b:a);cross.setAttribute('x1',x(near[2][0]));cross.setAttribute('x2',x(near[2][0]));cross.setAttribute('visibility','visible');
+    tip.innerHTML='<b>'+new Date(near[2][0]*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+'</b><br>'+rows.map(([s,i,p])=>'<span style="display:inline-block;width:10px;height:3px;background:'+col(i)+';margin-right:6px;vertical-align:middle"></span>'+s.label.replace(/[&<>]/g,'')+': '+hb(p[1])+' · '+p[2]+' Dateien').join('<br>');
+    tip.style.display='block';const tx=(e.clientX-r.left)+14;tip.style.left=Math.min(tx,r.width-tip.offsetWidth-4)+'px';tip.style.top=Math.max(0,(e.clientY-r.top)-tip.offsetHeight-8)+'px'});
+  ov.addEventListener('mouseleave',()=>{tip.style.display='none';cross.setAttribute('visibility','hidden')});
+  document.getElementById('uleg').innerHTML=S.length>1?S.map((s,i)=>'<span><i style="background:'+col(i)+'"></i>'+s.label.replace(/[&<>]/g,'')+'</span>').join(''):''}
+draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,150)})})()</script>
+{% else %}<div class="empty">Noch keine Messung. Klicke auf „Jetzt messen“ oder stelle „Automatisch messen“ ein.</div>{% endif %}</div>
+{% endblock %}""",
+"jobgroups.html": r"""{% extends "base.html" %}{% block title %}Aufgaben-Gruppen{% endblock %}
+{% block subtitle %}<p>Mehrere Aufgaben mit einem Klick zusammen starten, z. B. „Alles Fotos“.</p>{% endblock %}
+{% block actions %}<a class="btn" href="/">Aufgaben</a>{% if can("jobs.groups") and not edit %}<a class="btn pri" href="/jobgroups?edit=new">{{ ICON.plus }} Neue Gruppe</a>{% endif %}{% endblock %}
+{% block body %}{% if msg %}<div class="msg ok flash" role="status">{{ msg }}</div>{% endif %}{% if err %}<div class="msg err flash" role="status">{{ err }}</div>{% endif %}
+<style>.gmem{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.gmem a{font-size:12.5px;border:1px solid var(--bd);border-radius:99px;padding:1px 10px;text-decoration:none;color:var(--fg)}
+.gmem a.ok{border-color:transparent;background:var(--ok-soft)}.gmem a.fehler{border-color:transparent;background:var(--err-soft)}.gmem a.laeuft{border-color:transparent;background:var(--run-soft)}
+.gsel{list-style:none;margin:6px 0;padding:0}.gsel li{display:flex;gap:8px;align-items:center;border:1px solid var(--bd);border-radius:8px;padding:6px 10px;margin:4px 0;background:var(--card2)}
+.gsel li.dragging{opacity:.4}.gsel .handle{cursor:grab;color:var(--mut)}.gsel li span.n{flex:1}.gav{display:flex;flex-wrap:wrap;gap:6px}</style>
+{% if edit and grp %}<form method="post" action="{{ '/jobgroups/save' if edit == 'new' else '/jobgroups/' ~ edit ~ '/save' }}" class="card" id="gform"><h2>{{ "Neue Gruppe" if edit == "new" else _("Gruppe „{0}“ bearbeiten", grp.name) }}</h2>
+<div class="row"><div style="flex:1 1 260px"><label for="gname">Name</label><input type="text" name="name" id="gname" value="{{ grp.name if edit != 'new' else '' }}" placeholder="z. B. Alles Fotos" required></div>
+<div style="flex:2 1 320px"><label for="gdesc">Beschreibung (optional)</label><input type="text" name="description" id="gdesc" value="{{ grp.description }}"></div></div>
+<label>Aufgaben in der Gruppe</label><ul class="gsel" id="gsel"></ul><div class="hint">Reihenfolge per Ziehen am ⠿ oder mit ↑ ↓. Beim Start „nacheinander“ laufen sie in dieser Reihenfolge.</div>
+<label style="margin-top:10px">Hinzufügen</label><div class="gav" id="gav"></div>
+<div class="seg" style="margin-top:14px;flex-wrap:wrap"><label><input type="radio" name="mode" value="seq" {{ "checked" if grp.mode != "parallel" }}><span>Nacheinander</span></label><label><input type="radio" name="mode" value="parallel" {{ "checked" if grp.mode == "parallel" }}><span>Alle gleichzeitig</span></label></div>
+<div class="hint">Gleichzeitig: Die Grenze „Läufe gleichzeitig“ (Einstellungen → Allgemein) gilt weiter, überzählige warten in der Warteschlange.</div>
+<label class="check" style="margin-top:10px"><input type="checkbox" name="stop_on_error" {{ "checked" if grp.stop_on_error }}> Nacheinander: nach einem Fehler anhalten (die übrigen Aufgaben starten nicht)</label>
+<label class="check"><input type="checkbox" name="dry" {{ "checked" if grp.dry }}> Immer nur als Testlauf starten</label>
+<div class="row"><div style="flex:0 1 260px"><label for="gsched">Zeitplan (optional, Cron)</label><input type="text" name="schedule" id="gsched" value="{{ grp.schedule }}" placeholder="z. B. 0 2 * * 6"></div>
+<div><div class="hint" style="margin-top:28px">Leer = nur von Hand, per Webhook, Bot oder API. Mit Zeitplan startet die Gruppe automatisch (nicht im Wartungsmodus). Die Zeitpläne der einzelnen Aufgaben bleiben davon unberührt; die Folgeaufgaben der Ketten starten beim Gruppenstart nicht.</div></div></div>
+<div class="savebar" style="margin-top:14px"><button class="btn pri">Speichern</button> <a class="btn" href="/jobgroups">Abbrechen</a></div></form>
+<script>(()=>{const ALL={{ all_jobs|tojson }};let SEL={{ grp.jobs|tojson }}.filter(id=>ALL.some(j=>j.id===id));const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nm=id=>(ALL.find(j=>j.id===id)||{}).name||id;let drag=null;
+function render(){const ul=document.getElementById('gsel');ul.innerHTML='';
+ SEL.forEach((id,i)=>{const li=document.createElement('li');li.draggable=true;li.innerHTML='<span class="handle">⠿</span><b>'+(i+1)+'.</b><span class="n">'+esc(nm(id))+'</span><button type="button" class="btn sm" title="nach oben">↑</button><button type="button" class="btn sm" title="nach unten">↓</button><button type="button" class="btn sm del" title="aus der Gruppe nehmen">✕</button><input type="hidden" name="jobs" value="'+esc(id)+'">';
+  const [u,d,x]=li.querySelectorAll('button');u.onclick=()=>{if(i>0){SEL.splice(i-1,0,SEL.splice(i,1)[0]);render()}};d.onclick=()=>{if(i<SEL.length-1){SEL.splice(i+1,0,SEL.splice(i,1)[0]);render()}};x.onclick=()=>{SEL.splice(i,1);render()};
+  li.addEventListener('dragstart',e=>{drag=i;li.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(i))});li.addEventListener('dragend',()=>li.classList.remove('dragging'));
+  li.addEventListener('dragover',e=>e.preventDefault());li.addEventListener('drop',e=>{e.preventDefault();if(drag===null||drag===i)return;SEL.splice(i,0,SEL.splice(drag,1)[0]);drag=null;render()});ul.append(li)});
+ if(!SEL.length)ul.innerHTML='<li class="mut">Noch keine Aufgabe gewählt.</li>';
+ const av=document.getElementById('gav');av.innerHTML='';ALL.filter(j=>!SEL.includes(j.id)).forEach(j=>{const b=document.createElement('button');b.type='button';b.className='btn sm';b.textContent='＋ '+j.name;b.onclick=()=>{SEL.push(j.id);render()};av.append(b)});
+ if(!av.children.length)av.innerHTML='<span class="mut">Alle Aufgaben sind in der Gruppe.</span>'}
+render()})()</script>
+{% endif %}
+{% if not edit %}{% for x in groups %}<div class="card"><div class="card-head"><div><h2 style="margin:0">🗂 {{ x.name }} <small class="mut" style="font-weight:normal">· {{ "alle gleichzeitig" if x.mode == "parallel" else "nacheinander" }}{% if x.stop_on_error and x.mode != "parallel" %} · hält bei Fehler an{% endif %}{% if x.dry %} · nur Testlauf{% endif %}</small></h2>
+{% if x.description %}<p class="mut" style="margin:2px 0 0">{{ x.description }}</p>{% endif %}
+<small class="mut">{% if x.schedule %}🕒 {{ x.schedule_text or x.schedule }}{% if x.next %} · {{ _("nächster Start {0}", x.next) }}{% endif %}{% else %}nur von Hand, per Webhook, Bot oder API{% endif %}</small></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap">{% if x.run and x.run.state == "läuft" %}<span class="tag laeuft">{{ _("läuft: {0} von {1} fertig", x.run.done|length, x.run.total) }}</span>{% if can("jobs.run") %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/stop"><button class="btn sm del">Anhalten</button></form>{% endif %}
+{% else %}{% if can("jobs.run") %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/run"><button class="btn sm pri">{{ ICON.play }} Gruppe starten</button></form>{% endif %}{% if can("jobs.dryrun") %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/run"><input type="hidden" name="dry" value="1"><button class="btn sm">Testlauf</button></form>{% endif %}{% endif %}
+{% if can("jobs.groups") %}<a class="btn sm" href="/jobgroups?edit={{ x.id }}">Bearbeiten</a><form class="inline" method="post" action="/jobgroups/{{ x.id }}/delete" data-q="{{ _('Gruppe „{0}“ löschen? Die Aufgaben selbst bleiben.', x.name) }}" onsubmit="return confirm(this.dataset.q)"><button class="btn sm del">Löschen</button></form>{% endif %}</div></div>
+<div class="gmem">{% for m in x.members %}<a class="{{ 'laeuft' if m.running else m.status }}" href="/job/{{ m.id }}/log" title="{{ STATUS.get(m.status, m.status) if m.status }}">{{ loop.index }}. {{ m.name }}</a>{% endfor %}</div>
+{% if x.run and x.run.state != "läuft" %}<small class="mut">{{ _("Letzter Gruppenstart {0} von {1}: {2}", x.run.started|dt, x.run.by, STATUS.get(x.run.state, x.run.state)) }}{% if x.run.done %} · {{ x.run.done|selectattr("status", "equalto", "ok")|list|length }}/{{ x.run.total }} ok{% endif %}</small>{% elif x.run %}<small class="mut">{{ _("Gerade: {0}", x.run.current) if x.run.current }}</small>{% endif %}
+</div>{% else %}<div class="card"><div class="empty"><p style="font-size:15px;color:var(--fg)">Noch keine Gruppe</p><p>Eine Gruppe fasst mehrere Aufgaben zusammen, die du mit einem Klick, nach Zeitplan, per Webhook oder Bot gemeinsam startest.</p>{% if can("jobs.groups") %}<p><a class="btn pri" href="/jobgroups?edit=new">{{ ICON.plus }} Neue Gruppe</a></p>{% endif %}</div></div>{% endfor %}{% endif %}
+{% endblock %}""",
+"welcome.html": r"""{% extends "base.html" %}{% block title %}Einrichtungs-Assistent{% endblock %}
+{% block subtitle %}<p>In fünf Schritten zur ersten Spiegelung. Jeder Schritt lässt sich überspringen und später nachholen.</p>{% endblock %}
+{% block actions %}<a class="btn" href="/welcome?close=1">Assistent schließen</a>{% endblock %}
+{% block body %}{% set idx = steps.index(step) %}
+<style>.wsteps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px;padding:0;list-style:none}.wsteps a{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--bd);border-radius:99px;text-decoration:none;color:var(--mut);font-size:13px;background:var(--card)}
+.wsteps a.on{border-color:var(--acc);color:var(--acc);background:var(--acc-soft);font-weight:600}.wsteps a.done{color:var(--ok)}.wsteps b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--card2);font-size:11px}
+.wnav{display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap}.wbig{font-size:15px;line-height:1.7}.wok{color:var(--ok);font-weight:600}</style>
+{% set labels = {"start": "Willkommen", "remotes": "Speicherorte", "job": "Erste Aufgabe", "notify": "Benachrichtigung", "test": "Testlauf"} %}
+<ol class="wsteps">{% for st in steps %}<li><a href="/welcome?step={{ st }}" class="{{ 'on' if st == step else ('done' if loop.index0 < idx else '') }}"><b>{{ '✓' if loop.index0 < idx else loop.index }}</b>{{ labels[st] }}</a></li>{% endfor %}</ol>
+<div class="card">
+{% if step == "start" %}<h2>👋 Willkommen bei MirrorSync</h2>
+<div class="wbig"><p>MirrorSync spiegelt Ordner 1:1 von einer <b>Quelle</b> auf ein <b>Ziel</b>, z. B. vom NAS auf einen Server oder in die Cloud. Das Ziel wird exakt wie die Quelle, in der Quelle wird nie etwas verändert.</p>
+<p>So geht es weiter:</p><ol><li><b>Speicherorte</b> anlegen: die Server oder Clouds (SMB, SFTP, WebDAV, S3 und viele mehr). Ordner im Container gehen auch ohne.</li>
+<li><b>Aufgabe</b> anlegen: was wohin gespiegelt wird und wann.</li><li><b>Benachrichtigung</b> einrichten, damit du von Fehlern erfährst.</li><li>Einen <b>Testlauf</b> starten: zeigt, was passieren würde, ohne etwas zu verändern.</li></ol>
+<p class="mut">Die Sprache stellst du unter <a href="/account">Mein Konto</a> ein, alle Einstellungen findest du später unter Einstellungen.</p></div>
+{% elif step == "remotes" %}<h2>🗄 Speicherorte</h2>
+{% if remotes %}<p class="wok">✓ {{ _("{0} Speicherorte vorhanden", remotes|length) }}</p><ul>{% for r in remotes %}<li><code>{{ r.name }}:</code> <small class="mut">({{ r.type }})</small></li>{% endfor %}</ul>
+{% else %}<p>Noch kein Speicherort. Lege die Server oder Clouds an, zwischen denen gespiegelt werden soll. Ordner direkt im Container (z. B. <code>/data/…</code>) brauchen keinen Speicherort.</p>{% endif %}
+{% if can("remotes.create") %}<p><a class="btn pri" href="/remotes/new">{{ ICON.plus }} Speicherort anlegen</a> <span class="hint" style="display:inline">Danach bringt dich der Hinweis oben auf jeder Seite hierher zurück.</span></p>{% else %}<p class="mut">Deine Rolle darf keine Speicherorte anlegen.</p>{% endif %}
+{% elif step == "job" %}<h2>🪞 Erste Aufgabe</h2>
+{% if err %}<div class="msg err">{{ err }}</div>{% endif %}
+{% if not can("jobs.create") %}<p class="mut">Deine Rolle darf keine Aufgaben anlegen.</p>{% else %}
+<form method="post" id="wform"><label for="wname">Name</label><input type="text" name="name" id="wname" value="{{ form.name or '' }}" placeholder="z. B. Fotos aufs NAS" required>
+<datalist id="wrem">{% for r in remotes %}<option value="{{ r.name }}:">{% endfor %}</datalist>
+<div class="row"><div style="flex:1 1 260px"><label for="wsrc">Quelle</label><input type="text" name="source" id="wsrc" list="wrem" value="{{ form.source or '' }}" placeholder="nas:fotos  oder  /data/fotos" required></div>
+<div style="flex:1 1 260px"><label for="wdst">Ziel (wird an die Quelle angeglichen)</label><input type="text" name="dest" id="wdst" list="wrem" value="{{ form.dest or '' }}" placeholder="server:backup/fotos" required></div></div>
+<div class="hint">Speicherort mit Doppelpunkt und Pfad, z. B. <code>nas:fotos</code>. Ordner zum Durchklicken gibt es danach in der Aufgabe unter „Durchsuchen“.</div>
+<label class="check" style="margin-top:10px"><input type="checkbox" name="include_source_dir"> Quellordner selbst mitkopieren (im Ziel wird ein Ordner mit dem Namen der Quelle angelegt)</label>
+<label class="check"><input type="checkbox" name="no_delete"> Im Ziel nichts löschen (nur neue und geänderte Dateien kopieren)</label>
+<div class="row" style="margin-top:6px"><div style="flex:0 0 220px"><label for="wwhen">Wann</label><select name="when" id="wwhen" onchange="wW()"><option value="manual">nur von Hand</option><option value="daily" selected>täglich</option><option value="weekly">einmal pro Woche</option></select></div>
+<div style="flex:0 0 140px" id="wtm"><label for="wtime">Uhrzeit</label><input type="time" name="time" id="wtime" value="{{ form.time or '03:00' }}"></div>
+<div style="flex:0 0 180px" id="wwd"><label for="wday">Wochentag</label><select name="weekday" id="wday">{% for d in ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"] %}<option value="{{ loop.index0 }}" {{ "selected" if loop.index0 == 6 }}>{{ d }}</option>{% endfor %}</select></div></div>
+<p style="margin-top:14px"><button class="btn pri">Aufgabe anlegen und weiter</button> <span class="hint" style="display:inline">Alles Weitere (Filter, Prüflauf, Versionierung, weitere Ziele …) stellst du danach in der Aufgabe ein.</span></p></form>
+<script>function wW(){const v=document.getElementById('wwhen').value;document.getElementById('wtm').style.display=v==='manual'?'none':'';document.getElementById('wwd').style.display=v==='weekly'?'':'none'}wW()</script>{% endif %}
+{% if n_jobs %}<p class="mut">{{ _("Es gibt schon {0} Aufgaben.", n_jobs) }} <a href="/welcome?step=notify">Diesen Schritt überspringen</a></p>{% endif %}
+{% elif step == "notify" %}<h2>🔔 Benachrichtigung</h2>
+{% if chans %}<p class="wok">✓ {{ _("Eingerichtet: {0}", chans|join(", ")) }}</p>{% else %}<p>Noch kein Kanal eingerichtet. MirrorSync kann per E-Mail, Telegram, Webhook (z. B. Home Assistant, n8n) oder Apprise (Discord, Signal, ntfy, Pushover …) Bescheid geben.</p>{% endif %}
+{% if can("notify.edit") %}<p><a class="btn {{ '' if chans else 'pri' }}" href="/settings">Benachrichtigungen einrichten</a></p>{% endif %}
+<p class="hint">Standard: nur bei Fehler. Jede Aufgabe kann eigene Kanäle und Regeln haben.</p>
+{% elif step == "test" %}<h2>🧪 Testlauf</h2>
+{% if wjob %}<p>{{ _("Aufgabe „{0}“: {1} → {2}", wjob.name, wjob.source, wjob.dest) }}</p>
+{% if wjob.last.status %}<p>{{ _("Letzter Lauf: {0}", STATUS.get(wjob.last.status, wjob.last.status)) }}{% if wjob.last.dry_run %} (Testlauf){% endif %} · <a href="/job/{{ wjob.id }}/log">Log ansehen</a></p>{% endif %}
+<p>Der Testlauf spielt die Spiegelung nur durch und zeigt im Log, was kopiert und gelöscht würde. Verändert wird nichts.</p>
+<p>{% if can("jobs.dryrun") %}<form class="inline" method="post" action="/job/{{ wjob.id }}/run"><input type="hidden" name="dry" value="1"><button class="btn pri">Testlauf starten</button></form>{% endif %}
+{% if can("jobs.preview") %} <a class="btn" href="/job/{{ wjob.id }}">Vorschau der Ordnerstruktur (in der Aufgabe)</a>{% endif %}</p>
+{% else %}<p class="mut">Noch keine Aufgabe. <a href="/welcome?step=job">Zurück zu „Erste Aufgabe“</a></p>{% endif %}
+<p class="wok" style="margin-top:14px">Fertig! Weitere Hilfe zu allen Einstellungen findest du unter <a href="/help">Hilfe</a>.</p>{% endif %}
+<div class="wnav">{% if idx > 0 %}<a class="btn" href="/welcome?step={{ steps[idx - 1] }}">← Zurück</a>{% else %}<span></span>{% endif %}
+{% if idx < steps|length - 1 %}<a class="btn pri" href="/welcome?step={{ steps[idx + 1] }}">{{ "Los geht's" if step == "start" else "Weiter →" }}</a>{% else %}<a class="btn pri" href="/welcome?close=1">Fertig</a>{% endif %}</div>
+</div>
+{% endblock %}""",
+"hooks.html": r"""{% extends "base.html" %}{% block title %}Einstellungen{% endblock %}{% block body %}{% include "tabs.html" %}
+{% if err %}<div class="msg err flash" role="status">{{ err }}</div>{% endif %}
+{% if new %}<div class="msg ok" role="status"><b>Neue Webhook-Adresse</b> – jetzt kopieren, sie wird nur einmal vollständig angezeigt:<br>
+{% for h in hooks if h.id == new.id %}<code id="hooknew" style="word-break:break-all;user-select:all">{{ h.url }}</code> <button type="button" class="btn sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('hooknew').textContent);this.textContent='✓ kopiert'">Kopieren</button>{% endfor %}</div>{% endif %}
+<div class="card" id="hooks"><h2>🪝 Start-Webhooks</h2>
+<p class="hint" style="margin-top:-4px">Eine Aufgabe oder Gruppe mit einem einfachen Aufruf starten, ohne Anmeldung und ohne API-Key, z. B. aus Home Assistant (<code>rest_command</code>), n8n (HTTP Request), Node-RED, iOS-Kurzbefehlen oder <code>curl</code>. Wer die Adresse kennt, kann die Aktion auslösen, also wie ein Passwort behandeln. Die Zugriffsregeln (IP-Adresse, Land) gelten. Mehr Möglichkeiten bietet die <a href="/settings/api">API</a>.</p>
+{% if hooks %}<table><tr><th>Name</th><th>Auslöser</th><th class="hide-sm">Zuletzt</th><th style="text-align:right">Aktionen</th></tr>
+{% for h in hooks %}<tr class="{{ 'paused' if not h.enabled }}"><td><b>{{ h.name }}</b>{% if not h.enabled %} <span class="tag">aus</span>{% endif %}<div class="path" style="word-break:break-all">{{ h.url }}</div>
+<small class="mut">{{ h.target_name }} · {{ {"run": "starten", "dry": "Testlauf", "verify": "Prüflauf", "restore": "Wiederherstellungs-Test", "stop": "stoppen", "status": "nur Status"}.get(h.action, h.action) }} · {{ "POST, GET ebenfalls" if h.allow_get else "POST (GET liefert den Status)" }}</small></td>
+<td><small>{{ _("{0} Aufrufe", h.count or 0) }}</small></td><td class="hide-sm"><small class="mut">{% if h.last_used %}{{ h.last_used|dt }}{% if h.last_ip %} · {{ h.last_ip }}{% endif %}<br>{{ h.last_result }}{% else %}noch nie{% endif %}</small></td>
+<td style="text-align:right;white-space:nowrap"><form class="inline" method="post"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ h.id }}"><button class="btn sm">{{ "Ausschalten" if h.enabled else "Einschalten" }}</button></form>
+<form class="inline" method="post"><input type="hidden" name="action" value="getmode"><input type="hidden" name="id" value="{{ h.id }}"><button class="btn sm" title="Ob ein einfacher GET-Aufruf (z. B. im Browser) die Aktion auch auslöst">{{ "GET: nur Status" if h.allow_get else "GET: auch auslösen" }}</button></form>
+<form class="inline" method="post" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Neuen Token erzeugen? Die bisherige Adresse funktioniert dann nicht mehr.') }}"><input type="hidden" name="action" value="regen"><input type="hidden" name="id" value="{{ h.id }}"><button class="btn sm">Neuer Token</button></form>
+<form class="inline" method="post" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Webhook „{0}“ löschen?', h.name) }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ h.id }}"><button class="btn sm del">Löschen</button></form></td></tr>{% endfor %}</table>
+{% else %}<div class="empty">Noch kein Start-Webhook.</div>{% endif %}</div>
+<form method="post" class="card" id="newhook"><input type="hidden" name="action" value="create"><h2>Neuer Start-Webhook</h2>
+<div class="row"><div style="flex:1 1 260px"><label for="hname">Name</label><input type="text" name="name" id="hname" placeholder="z. B. Home Assistant: Fotos sichern"></div>
+<div style="flex:1 1 260px"><label for="htarget">Aufgabe oder Gruppe</label><select name="target" id="htarget">{% for v, l in targets %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+<div style="flex:0 0 240px"><label for="hact">Aktion</label><select name="hook_action" id="hact"><option value="run">starten</option><option value="dry">Testlauf</option><option value="verify">Prüflauf (nur Aufgaben)</option><option value="restore">Wiederherstellungs-Test (nur Aufgaben)</option><option value="stop">stoppen</option><option value="status">nur Status abfragen</option></select></div></div>
+<label class="check"><input type="checkbox" name="allow_get"> Auch ein einfacher GET-Aufruf löst aus (sonst nur POST; GET liefert dann nur den Status)</label>
+<p><button class="btn pri" {{ "disabled" if not targets }}>Webhook anlegen</button></p></form>
+<div class="card" id="hookhelp"><h2>Beispiele</h2>
+<p><b>curl</b></p><pre>curl -X POST {{ base }}/hook/&lt;id&gt;/&lt;token&gt;</pre>
+<p><b>Home Assistant</b> (<code>configuration.yaml</code>), danach als Aktion <code>rest_command.mirrorsync_fotos</code> in Automationen oder Skripten:</p>
+<pre>rest_command:
+  mirrorsync_fotos:
+    url: "{{ base }}/hook/&lt;id&gt;/&lt;token&gt;"
+    method: POST</pre>
+<p><b>n8n</b>: Knoten „HTTP Request“, Methode POST, die Adresse als URL. Die Antwort ist JSON:</p>
+<pre>{"ok": true, "action": "run", "message": "Gestartet.", "queued": false, "run": "20261128-150000",
+ "state": {"type": "job", "name": "Fotos", "running": true, "last_status": "laeuft", ...}}</pre>
+<p class="hint">Ein GET auf dieselbe Adresse liefert nur den Status (praktisch für einen REST-Sensor in Home Assistant), außer „GET: auch auslösen“ ist eingeschaltet. Höchstens 30 Aufrufe pro Minute und Webhook.</p></div>
+{% include "tabs_end.html" %}{% endblock %}""",
+"bot.html": r"""{% extends "base.html" %}{% block title %}Einstellungen{% endblock %}{% block body %}{% include "tabs.html" %}
+{% if msg %}<div class="msg ok flash" role="status">{{ msg }}</div>{% endif %}{% if err %}<div class="msg err flash" role="status">{{ err }}</div>{% endif %}
+<form method="post">
+<div class="card" id="telegram"><h2>✈️ Telegram-Bot</h2>
+<p class="hint" style="margin-top:-4px">Aufgaben und Gruppen per Chat starten, stoppen und abfragen: <code>/status</code>, <code>/jobs</code>, <code>/run Fotos</code>, <code>/test 2</code>, <code>/stop Fotos</code>, <code>/groups</code>, <code>/rungroup Alles</code>, <code>/queue</code>, <code>/help</code>. Der Bot fragt Telegram selbst nach neuen Nachrichten, eine öffentliche Adresse ist nicht nötig.</p>
+<p>{% if st.telegram.running %}<span class="tag ok">verbunden{% if st.telegram.user %} als @{{ st.telegram.user }}{% endif %}</span>{% elif b.bot_tg_enabled %}<span class="tag fehler">nicht verbunden</span> <small class="mut">{{ st.telegram.error }}</small>{% else %}<span class="tag">aus</span>{% endif %}{% if st.telegram.last %} <small class="mut">{{ _("letzter Befehl {0}", st.telegram.last|dt) }}</small>{% endif %}</p>
+<label class="check"><input type="checkbox" name="bot_tg_enabled" {{ "checked" if b.bot_tg_enabled }}> Telegram-Bot einschalten</label>
+<div class="row"><div style="flex:1 1 300px"><label for="bot_tg_token">Bot-Token</label><input type="password" name="bot_tg_token" id="bot_tg_token" autocomplete="off" placeholder="{{ '•••••••• (gespeichert, leer lassen = behalten)' if b.bot_tg_token_set else '123456:ABC… von @BotFather' }}">
+{% if b.bot_tg_token_set %}<label class="check"><input type="checkbox" name="bot_tg_token_clear"> gespeicherten Token entfernen</label>{% endif %}
+<label class="check"><input type="checkbox" name="bot_tg_use_notify" {{ "checked" if b.bot_tg_use_notify }} {{ "disabled" if not notify_tg }}> Ohne eigenen Token den Bot aus den Benachrichtigungen verwenden{% if not notify_tg %} <small class="mut">(dort ist keiner eingetragen)</small>{% endif %}</label></div>
+<div style="flex:1 1 300px"><label for="bot_tg_chats">Freigeschaltete Chat-IDs</label><input type="text" name="bot_tg_chats" id="bot_tg_chats" value="{{ b.bot_tg_chats or '' }}" placeholder="z. B. 123456789, -1001234567890">
+<div class="hint">Nur diese Chats (Personen oder Gruppen) dürfen Befehle schicken. Schreibt dir ein unbekannter Chat, antwortet der Bot mit dessen Chat-ID, die du hier einträgst.</div></div></div>
+<p><button class="btn" name="action" value="test">Speichern und Testnachricht senden</button></p></div>
+<div class="card" id="discord"><h2>🎮 Discord-Bot</h2>
+<p class="hint" style="margin-top:-4px">Slash-Befehl <code>/mirrorsync befehl:…</code> mit denselben Befehlen wie bei Telegram (ohne Schrägstrich, z. B. <code>run Fotos</code>). Discord schickt jeden Befehl an MirrorSync, dafür muss MirrorSync unter einer öffentlichen HTTPS-Adresse erreichbar sein.</p>
+{% if not https %}<div class="msg warn">Die öffentliche Adresse ist nicht HTTPS ({{ endpoint }}). Trage sie unter <a href="/settings/security#passkeys">Anmeldung und Sicherheit</a> ein, sonst nimmt Discord den Endpunkt nicht an.</div>{% endif %}
+<label class="check"><input type="checkbox" name="bot_dc_enabled" {{ "checked" if b.bot_dc_enabled }}> Discord-Bot einschalten</label>
+<div class="row"><div style="flex:1 1 260px"><label for="bot_dc_app_id">Application ID</label><input type="text" name="bot_dc_app_id" id="bot_dc_app_id" value="{{ b.bot_dc_app_id or '' }}"></div>
+<div style="flex:2 1 360px"><label for="bot_dc_public_key">Public Key</label><input type="text" name="bot_dc_public_key" id="bot_dc_public_key" value="{{ b.bot_dc_public_key or '' }}" placeholder="64 Hex-Zeichen"></div></div>
+<div class="row"><div style="flex:1 1 300px"><label for="bot_dc_token">Bot-Token (nur zum Registrieren des Befehls)</label><input type="password" name="bot_dc_token" id="bot_dc_token" autocomplete="off" placeholder="{{ '•••••••• (gespeichert)' if b.bot_dc_token_set else 'Developer Portal → Bot → Token' }}">
+{% if b.bot_dc_token_set %}<label class="check"><input type="checkbox" name="bot_dc_token_clear"> gespeicherten Token entfernen</label>{% endif %}</div>
+<div style="flex:1 1 260px"><label for="bot_dc_guild">Server-ID (optional)</label><input type="text" name="bot_dc_guild" id="bot_dc_guild" value="{{ b.bot_dc_guild or '' }}"><div class="hint">Mit Server-ID erscheint der Befehl sofort nur auf diesem Server, ohne gilt er überall (dauert bis zu einer Stunde).</div></div></div>
+<label for="bot_dc_users">Freigeschaltete Discord-Benutzer-IDs</label><input type="text" name="bot_dc_users" id="bot_dc_users" value="{{ b.bot_dc_users or '' }}" placeholder="z. B. 123456789012345678">
+<div class="hint">Nicht freigeschaltete Benutzer bekommen ihre ID genannt.</div>
+<label class="check"><input type="checkbox" name="bot_dc_private" {{ "checked" if b.bot_dc_private }}> Antworten nur für den Fragenden sichtbar</label>
+<p><b>Interactions Endpoint URL</b> (Developer Portal → General Information): <code style="user-select:all">{{ endpoint }}</code></p>
+<p><button class="btn" name="action" value="register">Speichern und Befehl bei Discord registrieren</button>{% if st.discord.last %} <small class="mut">{{ _("letzter Befehl {0}", st.discord.last|dt) }}</small>{% endif %}</p></div>
+<div class="card" id="botperm"><h2>Rechte des Bots</h2>
+<label class="check"><input type="checkbox" name="bot_allow_run" {{ "checked" if b.bot_allow_run is not false }}> Starten, Testlauf und Stoppen erlauben (sonst nur abfragen)</label>
+<div class="hint">Freigeschaltete Chats und Benutzer sehen alle Aufgaben und Gruppen. Jeder Befehl, der etwas startet oder stoppt, steht im Audit-Log (Bereich Bot).</div>
+<p><button class="btn pri" name="action" value="save">Speichern</button></p></div></form>
+{% include "tabs_end.html" %}{% endblock %}""",
 "stats.html": r"""{% extends "base.html" %}{% block title %}Statistik{% endblock %}
 {% block subtitle %}<p>Übertragungen pro Monat, z. B. für Verbindungen mit Datenvolumen-Limit.</p>{% endblock %}
 {% block body %}
@@ -2696,6 +3017,9 @@ scope();
 <div><div class="hint" style="margin-top:28px">0 = unbegrenzt. Starten mehr Aufgaben, warten die übrigen in einer Warteschlange und laufen nach ihrer Priorität (Aufgabe → Verhalten → Optionen), bei gleicher Priorität in der Reihenfolge ihres Starts. Live-Runden warten nicht, sie fallen aus und holen beim nächsten Mal alles nach.</div></div></div>
 <div class="row"><div style="flex:0 0 300px"><label for="ical_days">Kalender: Tage im Voraus</label><input type="text" inputmode="numeric" name="ical_days" id="ical_days" value="{{ s.ical_days or '14' }}"></div>
 <div><div class="hint" style="margin-top:28px">Wie weit der Kalender-Export (iCal) die geplanten Läufe vorausberechnet, 1 bis 90 Tage. Abonnieren unter <a href="/account#ical">Mein Konto</a>.</div></div></div>
+<div class="section"><h3 id="delcheck">Lösch-Vorschau beim Speichern</h3>
+<label class="check"><input type="checkbox" name="save_delete_check" {{ "checked" if s.save_delete_check is not false }}> Vor dem Speichern einer Aufgabe zeigen, welche Dateien im Ziel beim nächsten Lauf wegfallen würden</label>
+<div class="hint">Wenn sich Quelle, Ziel, Auswahl oder Filter ändern, vergleicht MirrorSync vor dem Speichern Quelle und Ziel (wie die Vorschau der Ordnerstruktur, ohne etwas zu ändern). Würde etwas gelöscht, erscheint eine Liste und du entscheidest, ob du trotzdem speicherst. Braucht das Recht <code>jobs.preview</code>.</div></div>
 <p><button class="btn pri">Speichern</button></p></form>
 {% endif %}
 {% if gpage == "maintenance" %}{% set mt = MAINT() %}
@@ -3026,6 +3350,16 @@ Aufbewahrung: {{ keep if keep != "0" else "unbegrenzt" }}{% if keep != "0" %} Ta
 {% block actions %}<span class="savestate" id="state"></span><a class="btn" href="/schedules/calendar.ics" title="Geplante Läufe als Kalenderdatei (iCal)">📅 Kalender (.ics)</a><a class="btn" href="/account#ical" title="Kalender abonnieren, aktualisiert sich von selbst">Abonnieren</a>{% endblock %}
 {% block body %}
 <div id="err" class="msg err" style="display:none"></div>
+<div class="card" id="kal"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;flex:1">📆 Wochenansicht</h2><label class="check" style="margin:0"><input type="checkbox" id="calcompact"> kompakt (nur belegte Stunden)</label></div>
+<p class="hint" style="margin-top:4px">Alle Aufgaben nach Uhrzeit auf einen Blick. {% if data.edit %}Zum Verschieben einen Eintrag ziehen und loslassen (auf 15 Minuten gerundet): auf demselben Tag ändert sich die Uhrzeit (für alle Tage der Aufgabe), auf einem anderen Tag wird dieser Tag gegen den neuen getauscht.{% endif %}</p>
+<style>.cal{display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr));border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:12px}
+.cal .ch{background:var(--card2);text-align:center;font-weight:600;padding:6px 0;border-bottom:1px solid var(--bd)}.cal .ch.today{color:var(--acc)}
+.cal .hrs{position:relative;border-right:1px solid var(--bd)}.cal .hrs span{position:absolute;right:6px;transform:translateY(-50%);color:var(--mut);font-size:11px}
+.cal .col{position:relative;border-left:1px solid var(--bd)}.cal .col.over{background:var(--acc-soft)}.cal .hl{position:absolute;left:0;right:0;border-top:1px solid var(--bd);opacity:.6}
+.cal .ev{position:absolute;left:3px;right:3px;border-radius:6px;padding:1px 6px;background:var(--acc-soft);border-left:3px solid var(--acc);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:grab;line-height:16px;min-height:18px}
+.cal .ev.off{opacity:.5;border-left-color:var(--mut);background:var(--card2)}.cal .ev.dragging{opacity:.35}.cal .ev small{color:var(--mut)}.cal .now{position:absolute;left:0;right:0;border-top:2px solid var(--err);z-index:2}
+.calghost{position:absolute;left:3px;right:3px;border:2px dashed var(--acc);border-radius:6px;pointer-events:none;height:18px;z-index:3}</style>
+<div id="calbox"></div><div id="calother" class="hint"></div></div>
 <div class="card" id="zeit"><h2>🕒 Nach Uhrzeit</h2><div id="sec-time"></div></div>
 <div class="card" id="live"><h2>⚡ Fortlaufend (Live)</h2><p class="hint" style="margin-top:-6px">„Wie Spiegeln“ gleicht alle paar Minuten Quelle und Ziel ab, inklusive Löschen. „Schnell“ kopiert nur neue und geänderte Dateien, ohne zu löschen, und spiegelt optional zu einer Uhrzeit oder nach Intervall komplett, damit auch Löschungen ankommen. Läufe ohne Änderung erscheinen nicht im Verlauf.</p><div id="sec-live"></div></div>
 <div class="card" id="kette"><h2>⛓ Nach einer anderen Aufgabe</h2>
@@ -3153,6 +3487,36 @@ function chainBox(root,items){const r=D.jobs[root];const b=document.createElemen
   if(!items.length)z.innerHTML='<div class="empty-drop">Aufgabe hierher ziehen</div>';
   if(E)dropZone(z,()=>saveChains());return b}
 if(E)dropZone($('manual-drop'),el=>{const id=el.dataset.id;api('/schedules/job/'+id,{trigger:'manual'}).then(()=>saveChains())});
+let CALDRAG=null;
+function calRender(){const box=$('calbox');if(!box)return;const comp=$('calcompact').checked;try{localStorage.setItem('ms-calcompact',comp?'1':'0')}catch(e){}
+  const evs=[],other=[];D.order.map(id=>D.jobs[id]).filter(j=>j.trigger==='time').forEach(j=>{const pc=parseCron(j.schedule);if(!pc){other.push(j);return}
+    const [h,m]=pc.t.split(':').map(Number);pc.days.forEach(d=>evs.push({j,d,min:h*60+m,days:pc.days,t:pc.t}))});
+  let h0=0,h1=24;if(comp&&evs.length){h0=Math.max(0,Math.floor(Math.min(...evs.map(e=>e.min))/60)-1);h1=Math.min(24,Math.ceil((Math.max(...evs.map(e=>e.min))+30)/60)+1)}
+  const PX=comp?32:22,H=(h1-h0)*PX;const order=[1,2,3,4,5,6,0];const today=new Date().getDay();
+  let html='<div class="cal"><div class="ch"></div>'+order.map(d=>'<div class="ch'+(d===today?' today':'')+'">'+DD[(d+6)%7]+'</div>').join('');
+  html+='<div class="hrs" style="height:'+H+'px">'+Array.from({length:h1-h0+1},(_,i)=>i&&i<h1-h0?'<span style="top:'+(i*PX)+'px">'+String(h0+i).padStart(2,'0')+':00</span>':'').join('')+'</div>';
+  order.forEach(d=>{html+='<div class="col" data-d="'+d+'" style="height:'+H+'px">'+Array.from({length:h1-h0},(_,i)=>'<div class="hl" style="top:'+(i*PX)+'px"></div>').join('')+'</div>'});
+  box.innerHTML=html+'</div>';
+  const now=new Date(),nm=now.getHours()*60+now.getMinutes();const tc=box.querySelector('.col[data-d="'+today+'"]');if(tc&&nm>=h0*60&&nm<=h1*60){const n=document.createElement('div');n.className='now';n.style.top=((nm-h0*60)/60*PX)+'px';tc.append(n)}
+  const slot={};evs.sort((a,b)=>a.min-b.min).forEach(e=>{const col=box.querySelector('.col[data-d="'+e.d+'"]');const k=e.d+':'+Math.floor(e.min/30);const n=slot[k]=(slot[k]||0)+1;
+    const el=document.createElement('div');el.className='ev'+(e.j.enabled?'':' off');el.style.top=((e.min-h0*60)/60*PX+(n-1)*19)+'px';
+    el.title=e.j.name+' · '+e.t+(e.j.enabled?'':' · Zeitplan aus')+(E?' · ziehen zum Verschieben':'');el.innerHTML='<b>'+esc(e.t)+'</b> '+esc(e.j.name);
+    el.onclick=()=>{if(!CALDRAG)location.href='/job/'+e.j.id};
+    if(E){el.draggable=true;el.addEventListener('dragstart',ev=>{CALDRAG=e;el.classList.add('dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',e.j.id)});
+      el.addEventListener('dragend',()=>{el.classList.remove('dragging');setTimeout(()=>CALDRAG=null,50);box.querySelectorAll('.calghost').forEach(x=>x.remove());box.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'))})}
+    col.append(el)});
+  const minAt=(col,y)=>Math.max(0,Math.min(24*60-15,Math.round(((y/PX)*60+h0*60)/15)*15));
+  if(E)box.querySelectorAll('.col').forEach(col=>{
+    col.addEventListener('dragover',ev=>{if(!CALDRAG)return;ev.preventDefault();box.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));col.classList.add('over');
+      const r=col.getBoundingClientRect();const mi=minAt(col,ev.clientY-r.top);let g=col.querySelector('.calghost');if(!g){box.querySelectorAll('.calghost').forEach(x=>x.remove());g=document.createElement('div');g.className='calghost';col.append(g)}
+      g.style.top=((mi-h0*60)/60*PX)+'px';g.textContent=String(Math.floor(mi/60)).padStart(2,'0')+':'+String(mi%60).padStart(2,'0')});
+    col.addEventListener('drop',ev=>{ev.preventDefault();const e=CALDRAG;if(!e)return;const r=col.getBoundingClientRect();const mi=minAt(col,ev.clientY-r.top);const nd=+col.dataset.d;
+      const t=String(Math.floor(mi/60)).padStart(2,'0')+':'+String(mi%60).padStart(2,'0');let days=[...e.days];
+      if(nd!==e.d){days=days.filter(x=>x!==e.d);if(!days.includes(nd))days.push(nd)}
+      if(t===e.t&&nd===e.d)return;api('/schedules/job/'+e.j.id,{trigger:'time',schedule:toCron(t,days),enabled:e.j.enabled}).then(ok=>ok&&reload())})});
+  $('calother').innerHTML=other.length?'Nicht in der Wochenansicht (eigener Cron-Ausdruck): '+other.map(j=>'<a href="/job/'+j.id+'">'+esc(j.name)+'</a> <code>'+esc(j.schedule)+'</code>').join(', '):''}
+const _render=render;render=function(){_render();calRender()};
+try{$('calcompact').checked=localStorage.getItem('ms-calcompact')==='1'}catch(e){}$('calcompact').onchange=calRender;
 render();
 </script>
 {% endblock %}""",

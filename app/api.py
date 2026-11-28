@@ -276,7 +276,9 @@ def public_job(jid, j, history=False):
     out.setdefault("msg_tpl_on", False)
     out.setdefault("visible_to", "all")
     out["live_mode"] = core.live_mode(j)
-    out.update(tags=core.job_tags(j), extra_dests_list=core.extra_dests(j), priority=j.get("priority") or "normal",
+    out.update(tags=core.job_tags(j), extra_dests_list=core.extra_dests(j), extra_targets=core.extra_targets(j, raw=True),
+               targets=core.target_status_view(j), dests_parallel=bool(j.get("dests_parallel")),
+               restore_schedule=core.restore_sched_text(j) or None, priority=j.get("priority") or "normal",
                track_renames=j.get("track_renames") or "off", queued=core.queue_pos(jid))
     out.update(encrypt=bool(j.get("encrypt")), encrypted=core.is_encrypted(j),
                encrypt_names=j.get("encrypt_names") or "standard", encrypt_dirnames=j.get("encrypt_dirnames", True) is not False)
@@ -299,7 +301,7 @@ def public_job(jid, j, history=False):
 
 BOOL_FIELDS = ("enabled", "dry_run", "versioning", "checksum", "delete_excluded", "no_delete", "include_source_dir", "paused",
                "notify_webhook", "notify_smtp", "notify_telegram", "notify_apprise", "nosync", "snapshot_sudo", "wol_sleep",
-               "encrypt", "encrypt_dirnames", "encrypt_ack")
+               "encrypt", "encrypt_dirnames", "encrypt_ack", "restore_folder_all", "dests_parallel")
 TEXT_FIELDS = ("name", "source", "dest", "schedule", "max_delete", "extra_flags", "excludes", "selection", "trigger",
                "after_job", "after_when", "paused_until", "pause_chain", "live_interval", "live_full", "live_mode", "direction", "bisync_conflict", "bisync_max_delete", "bw_mode", "versions_keep", "versions_days",
                "notify_mode", "notify_when", "notify_webhook_url", "notify_smtp_to", "notify_telegram_chat_id",
@@ -309,7 +311,9 @@ TEXT_FIELDS = ("name", "source", "dest", "schedule", "max_delete", "extra_flags"
                "snapshot", "snapshot_host", "snapshot_target", "snapshot_dir", "snapshot_cmd", "snapshot_keep",
                "wol_mac", "wol_broadcast", "wol_port", "wol_wait", "wol_check", "wol_sleep_cmd", "wol_sleep_host",
                "encrypt_names", "encrypt_password", "encrypt_password_confirm", "encrypt_password2",
-               "track_renames", "min_size", "max_size", "extra_dests", "tags", "priority", "note")
+               "track_renames", "min_size", "max_size", "extra_dests", "tags", "priority", "note",
+               "restore_every", "restore_time", "restore_weekday", "restore_monthday", "restore_month", "restore_scope", "restore_path",
+               "restore_notify", "usage_track")
 SCRIPT_TEXT = ("script_pre", "script_post", "snapshot_cmd")
 
 
@@ -332,6 +336,10 @@ def _fields(base, data):
             src[k] = v
         elif k == "msg_tpl_on":
             src[k] = v
+        elif k == "extra_targets":
+            if not isinstance(v, list) or any(not isinstance(x, dict) for x in v):
+                raise ApiError(400, core.i18n.t("extra_targets muss eine Liste von Objekten {dest, on, incdir, excludes, name} sein."))
+            src["_targets"] = v
         elif k == "visible_to":
             if v is not None and v != "all" and not isinstance(v, list):
                 raise ApiError(400, core.i18n.t("visible_to muss \"all\" oder eine Liste sein."))
@@ -342,7 +350,8 @@ def _fields(base, data):
             src[k] = v
         elif k not in ("id", "history", "running", "next_run", "next_start", "next_start_kind", "effective_dest", "is_paused", "owner",
                        "bisync_ready", "bisync_need_resync", "delete_hold", "retry_pending", "last_verify", "last_restore", "dest_space", "nosync_dirs",
-                       "encrypt_remote", "encrypted"):
+                       "encrypt_remote", "encrypted", "dest_status", "extra_dests_list", "queued", "targets", "restore_schedule",
+                       "live_mode", "nosync_dirs"):
             raise ApiError(400, f"Unbekanntes Feld: {k}")
     for k, allowed in (("compare", core.COMPARE_MODES), ("speed", core.SPEEDS)):
         if k in data and data[k] not in allowed:
@@ -366,6 +375,10 @@ def _fields(base, data):
         f[k] = str(v)
     if src.get("bw") is not None:
         f["bw_json"] = json.dumps(src["bw"])
+    if "_targets" in src:   # neue Liste der weiteren Ziele (seit 1.59.0)
+        f["extra_targets_json"] = json.dumps(src["_targets"])
+    elif "extra_dests" not in data and src.get("_targets_old") is not None:
+        f["extra_targets_json"] = json.dumps(src["_targets_old"])   # unveraendert lassen
     w = src.get("window")
     if w:
         if not isinstance(w, dict):
@@ -400,6 +413,7 @@ def _base_fields(j):
     b["trigger"] = core.trigger_of(j)
     b["bw"] = j.get("bw")
     b["window"] = j.get("window")
+    b["_targets_old"] = core.extra_targets(j, raw=True)
     b["_notify"] = {k: b.pop(k) for k in [k for k in b if k.startswith("notify_")]}   # nur bei Bedarf (siehe _fields)
     b["_notify"].update(msg_tpl_on=bool(j.get("msg_tpl_on")), msg_tpl=j.get("msg_tpl") or {})
     return b
@@ -471,6 +485,7 @@ def op_job_delete(jid):
                 o.update(trigger="manual", after_job="")
         core.save_jobs(jobs)
     core.shutil.rmtree(os.path.join(core.LOG_DIR, jid), ignore_errors=True)
+    core.group_store.drop_job(jid)
     core.schedule_all()
     return {"deleted": jid, "name": j["name"]}
 
@@ -633,7 +648,11 @@ JOB_FIELDS = {"type": "object", "description": "Felder der Aufgabe, z. B. name, 
               "encrypt_names (standard|obfuscate|off), encrypt_dirnames, encrypt_password2, track_renames (off|hash|modtime: Umbenennungen "
               "erkennen), min_size/max_size (z. B. 1K, 500M, 4G: Größenfilter), extra_dests (weitere Ziele, eins je Zeile, nur Spiegeln "
               "ohne Verschlüsselung), tags (Liste oder kommagetrennt), priority (high|normal|low: Reihenfolge in der Warteschlange), "
-              "note (Notiz) (vollständig in der OpenAPI-Beschreibung)", "additionalProperties": True}
+              "note (Notiz), extra_targets (Liste weiterer Ziele [{dest, on, incdir, excludes, name, id}]), dests_parallel (weitere Ziele "
+              "gleichzeitig statt nacheinander), restore_test (off|always|weekly|monthly|schedule), restore_every (daily|weekly|monthly|"
+              "quarterly|halfyearly|yearly), restore_time, restore_weekday, restore_monthday, restore_month, restore_scope (random|folder), "
+              "restore_path, restore_folder_all, restore_notify (job|never|fail|warn|always), usage_track (off|run|daily|weekly) "
+              "(vollständig in der OpenAPI-Beschreibung)", "additionalProperties": True}
 TOOLS = [
     ("status", "Überblick: Version, laufende, fehlgeschlagene und pausierte Aufgaben, Rechte des Keys.", None,
      _schema(), lambda a: op_status(), True),
@@ -730,7 +749,10 @@ def mcp_handle(msg):
                 "mit list_versions und restore_versions zurückholen. Statistik mit get_stats, Versionshinweise mit get_changelog.") + " " + core.i18n.translate(
                 "Live-Log mit get_run_log_tail, Läufe vergleichen mit compare_runs, Laufbericht als PDF mit get_run_report, doppelte "
                 "Dateien mit find_duplicates, Wartungsmodus mit set_maintenance, Warteschlange mit get_queue, Freigabelinks mit "
-                "create_share_link, geplante Läufe mit get_calendar, FreeFileSync-Import mit import_ffs.")}}
+                "create_share_link, geplante Läufe mit get_calendar, FreeFileSync-Import mit import_ffs.") + " " + core.i18n.translate(
+                "Aufgaben-Gruppen mit list_job_groups und run_job_group, nur fehlgeschlagene Ziele neu starten mit run_job_targets, "
+                "Lösch-Vorschau mit preview_deletions, Speicherverlauf mit get_storage_history, Start-Webhooks mit create_webhook, "
+                "Telegram- und Discord-Bot mit update_bot.")}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": rid, "result": {}}
     if method == "tools/list":
@@ -825,7 +847,19 @@ def openapi():
                 "track_renames": {"type": "string", "enum": ["off", "hash", "modtime"], "description": "Umbenennungen und Verschiebungen erkennen (rclone --track-renames): im Ziel nur umbenennen statt neu kopieren. hash = über Prüfsumme (sicher), modtime = über Größe und Änderungszeit (für Speicher ohne Prüfsummen). Nur Spiegeln"},
                 "min_size": {"type": "string", "description": "Größenfilter: kleinere Dateien auslassen, z. B. 1K, 10M (leer = keiner)"},
                 "max_size": {"type": "string", "description": "Größenfilter: größere Dateien auslassen, z. B. 4G (leer = keiner)"},
-                "extra_dests": {"type": "string", "description": "Weitere Ziele, eins je Zeile (höchstens 10): dieselbe Quelle wird nacheinander auch dorthin gespiegelt. Nur Spiegeln ohne Verschlüsselung"},
+                "extra_dests": {"type": "string", "description": "Weitere Ziele, eins je Zeile (höchstens 10): dieselbe Quelle wird nacheinander auch dorthin gespiegelt. Nur Spiegeln ohne Verschlüsselung. Seit 1.59.0 besser extra_targets"},
+                "extra_targets": {"type": "array", "description": "Weitere Ziele (höchstens 10, nur Spiegeln ohne Verschlüsselung), in Reihenfolge: dest, on (an/aus ohne Löschen), incdir (Quellordner selbst mitkopieren), excludes (eigene Filter zusätzlich, eins je Zeile), name, id (beim Ändern behalten)", "items": {"type": "object"}},
+                "dests_parallel": {"type": "boolean", "description": "Weitere Ziele gleichzeitig statt nacheinander spiegeln"},
+                "restore_every": {"type": "string", "enum": ["daily", "weekly", "monthly", "quarterly", "halfyearly", "yearly"], "description": "bei restore_test=schedule: Rhythmus des eigenen Zeitplans"},
+                "restore_time": {"type": "string", "description": "bei restore_test=schedule: Uhrzeit HH:MM"},
+                "restore_weekday": {"type": "string", "description": "Wochentag 0-6 (0 = Montag) oder leer; bei monthly und länger: erster solcher Wochentag im Monat"},
+                "restore_monthday": {"type": "string", "description": "Tag im Monat 1-28, wenn kein Wochentag gewählt ist"},
+                "restore_month": {"type": "string", "description": "Startmonat 1-12 bei quarterly, halfyearly, yearly"},
+                "restore_scope": {"type": "string", "enum": ["random", "folder"], "description": "zufällige Dateien oder ein bestimmter Ordner (restore_path)"},
+                "restore_path": {"type": "string", "description": "Ordner relativ zur Quelle bei restore_scope=folder"},
+                "restore_folder_all": {"type": "boolean", "description": "bei folder: alle Dateien des Ordners prüfen (höchstens 1000) statt restore_files zufällige"},
+                "restore_notify": {"type": "string", "enum": ["job", "never", "fail", "warn", "always"], "description": "Benachrichtigung zum Wiederherstellungs-Test: wie die Aufgabe, nie, nur bei Fehler, bei Warnung und Fehler, immer"},
+                "usage_track": {"type": "string", "enum": ["off", "run", "daily", "weekly"], "description": "Speicherverbrauch der Ziele messen (für den Verlauf): nach jedem erfolgreichen Lauf, täglich, wöchentlich"},
                 "tags": {"description": "Tags als Liste oder kommagetrennter Text, z. B. [\"Fotos\", \"NAS\"]; in der Übersicht filterbar"},
                 "priority": {"type": "string", "enum": ["high", "normal", "low"], "description": "Reihenfolge in der Warteschlange, wenn die Zahl gleichzeitiger Läufe begrenzt ist"},
                 "note": {"type": "string", "description": "Notiz zur Aufgabe (bis 4000 Zeichen)"},
@@ -834,7 +868,7 @@ def openapi():
                 "visible_to": {"description": "\"all\" (alle mit Recht) oder Liste aus user:<Name> und group:<Gruppen-ID>; Admins und Besitzer sehen die Aufgabe immer"},
                 "verify": {"type": "string", "enum": ["off", "always", "daily", "weekly"], "description": "Prüflauf nach dem Lauf (rclone check): off, always = nach jedem Lauf, daily/weekly = höchstens einmal am Tag bzw. in der Woche. Abweichungen machen den Lauf zum Fehler"},
                 "verify_method": {"type": "string", "enum": ["auto", "size", "download"], "description": "auto = Prüfsumme, wenn beide Seiten eine gemeinsame haben, sonst Größe; size = nur Größe; download = Inhalt Byte für Byte (liest alles)"},
-                "restore_test": {"type": "string", "enum": ["off", "always", "weekly", "monthly"], "description": "Wiederherstellungs-Test nach einem erfolgreichen Lauf: zufällige Dateien aus dem Ziel zurückholen und Byte für Byte mit der Quelle vergleichen (off, always, weekly, monthly). Fehler machen den Lauf zum Fehler"},
+                "restore_test": {"type": "string", "enum": ["off", "always", "weekly", "monthly", "schedule"], "description": "Wiederherstellungs-Test: zufällige Dateien (oder ein Ordner) aus dem Ziel zurückholen und Byte für Byte mit der Quelle vergleichen. off, always/weekly/monthly = nach einem erfolgreichen Lauf, schedule = eigener Zeitplan (restore_every, restore_time, restore_weekday …). Fehler machen den Lauf zum Fehler"},
                 "restore_files": {"type": "string", "description": "Wiederherstellungs-Test: so viele Dateien pro Test (1–50, Standard 5)"},
                 "restore_max_mb": {"type": "string", "description": "Wiederherstellungs-Test: nur Dateien bis zu dieser Größe in MB (Standard 100)"},
                 "delete_guard": {"type": "string", "description": "Löschwarnung: Lauf anhalten und Freigabe verlangen, wenn mindestens so viel Prozent der Dateien im Ziel gelöscht würden (1–100, leer = aus)"},

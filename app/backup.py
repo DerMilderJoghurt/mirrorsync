@@ -455,7 +455,8 @@ def list_backups(config_dir, extra_dir=None):
 AUTO_DEFAULTS = {"autobackup_enabled": False, "autobackup_schedule": "0 3 * * *", "autobackup_dir": "",
                  "autobackup_keep": "14", "autobackup_days": "0", "autobackup_logs": False, "autobackup_password": "",
                  "autobackup_notify": "fail", "autobackup_notify_skip": False, "autobackup_channels": [],
-                 "autobackup_parts": []}   # leer = alle Bereiche
+                 "autobackup_parts": [],   # leer = alle Bereiche
+                 "autobackup_on_change": False, "autobackup_delay": "2", "autobackup_remote": "", "autobackup_remote_keep": "0"}
 
 
 def auto_dir(config_dir, settings):

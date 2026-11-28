@@ -1626,7 +1626,7 @@ def _parts_form(parts, logs=False):
     return form
 
 
-AUTO_KEYS = ("enabled", "schedule", "dir", "keep", "days", "logs", "password", "notify", "notify_skip", "channels", "parts")
+AUTO_KEYS = ("enabled", "schedule", "dir", "keep", "days", "logs", "password", "notify", "notify_skip", "channels", "parts", "on_change", "delay", "remote", "remote_keep")
 
 
 def _backup_list():
@@ -1639,7 +1639,9 @@ def _auto_view():
             "effective_dir": v.get("dir"), "keep": v.get("autobackup_keep"), "days": v.get("autobackup_days"),
             "logs": v.get("autobackup_logs"), "notify": v.get("autobackup_notify"), "notify_skip": v.get("autobackup_notify_skip"),
             "channels": v.get("autobackup_channels") or [], "password_set": v.get("has_password"), "next_run": v.get("next"),
-            "parts": v.get("autobackup_parts") or [], "last": v.get("status")}
+            "parts": v.get("autobackup_parts") or [], "last": v.get("status"), "on_change": bool(v.get("autobackup_on_change")),
+            "delay": v.get("autobackup_delay") or "2", "remote": v.get("autobackup_remote") or "", "remote_keep": v.get("autobackup_remote_keep") or "0",
+            "change_next": v.get("change_next") or None}
 
 
 @action("backup_overview", "GET", "/backup", ADMIN, "Sicherung",
@@ -1653,11 +1655,13 @@ def a_backup(a):
 @action("update_autobackup", "PATCH", "/backup/auto", ADMIN, "Sicherung",
         "Automatische Sicherung einstellen (nur angegebene Felder): enabled, schedule (Cron), dir (absoluter Pfad, leer = config/backups), "
         "keep, days, logs, password (≥ 8 Zeichen, leer = entfernen), notify never|fail|always, notify_skip, channels, "
-        "parts (Bereiche wie bei export_backup, leer = alles).",
+        "parts (Bereiche wie bei export_backup, leer = alles), on_change (zusätzlich nach jeder Änderung sichern), delay (Minuten "
+        "Wartezeit nach der letzten Änderung), remote (zusätzliches Ziel, z. B. nas:backup/mirrorsync, leer = nur lokal), remote_keep "
+        "(dort behalten, 0 = wie lokal).",
         {"enabled": S(BOOL), "schedule": S(STR), "dir": S(STR), "keep": S(INT), "days": S(INT), "logs": S(BOOL),
          "password": S(STR), "notify": S(STR, enum=["never", "fail", "always"]), "notify_skip": S(BOOL),
          "channels": {"type": "array", "items": {"type": "string", "enum": ["webhook", "smtp", "telegram", "apprise"]}},
-         "parts": PARTS_PROP})
+         "parts": PARTS_PROP, "on_change": S(BOOL), "delay": S(INT), "remote": S(STR), "remote_keep": S(INT)})
 def a_update_auto(a):
     need_any(ADMIN)
     _check_keys(a, AUTO_KEYS)
@@ -1667,7 +1671,9 @@ def a_update_auto(a):
     form = {"autobackup_enabled": _bool(v["enabled"]), "autobackup_schedule": v["schedule"] or "", "autobackup_dir": v["dir"] or "",
             "autobackup_keep": v["keep"] if v["keep"] is not None else "", "autobackup_days": v["days"] if v["days"] is not None else "",
             "autobackup_logs": _bool(v["logs"]), "autobackup_notify": v["notify"] or "fail",
-            "autobackup_notify_skip": _bool(v["notify_skip"])}
+            "autobackup_notify_skip": _bool(v["notify_skip"]), "autobackup_on_change": _bool(v.get("on_change")),
+            "autobackup_delay": v.get("delay") or 2, "autobackup_remote": v.get("remote") or "",
+            "autobackup_remote_keep": v.get("remote_keep") if v.get("remote_keep") is not None else 0}
     for c in v["channels"] or []:
         form[f"autobackup_ch_{c}"] = True
     form["ab_parts_form"] = True
@@ -2565,3 +2571,291 @@ def a_bulk_remotes(a):
             headers={"Accept": "application/json"})
     done(r)
     return {"ok": True, "results": (r["resp"].get_json(silent=True) or {}).get("results", [])}
+
+
+# ================================================================= Neu in 1.59.0
+def _base_url():
+    s = core.load_settings()
+    return (s.get("public_url") or core.os.environ.get("PUBLIC_URL") or request.host_url).rstrip("/")
+
+
+def _grp(gid):
+    grp = core.group_store.get(gid)
+    if not grp:
+        raise ApiError(404, _t("Gruppe nicht gefunden."))
+    return grp
+
+
+def _pub_group(gid):
+    for x in core.groups_view(g.access):
+        if x["id"] == gid:
+            return {k: x.get(k) for k in ("id", "name", "description", "jobs", "members", "mode", "stop_on_error", "dry", "schedule",
+                                          "schedule_text", "next", "run")}
+    return None
+
+
+GROUP_PROPS = {"name": S(STR), "jobs": STRS, "mode": S(STR, "seq = nacheinander, parallel = gleichzeitig", enum=["seq", "parallel"]),
+               "stop_on_error": S(BOOL, "nacheinander: bei Fehler anhalten"), "dry": S(BOOL, "nur Testläufe"),
+               "schedule": S(STR, "Cron-Ausdruck für den gemeinsamen Start, leer = nur von Hand"), "description": S(STR)}
+
+
+@action("list_job_groups", "GET", "/job-groups", "jobs.view", "Aufgaben-Gruppen",
+        "Aufgaben-Gruppen (z. B. „Alles Fotos“): mehrere Aufgaben mit gemeinsamem Start, nacheinander oder gleichzeitig, optional mit "
+        "eigenem Zeitplan. Liefert members, schedule, next und run (letzter bzw. laufender Gruppenstart).", ro=True)
+def a_list_groups(a):
+    return {"groups": [_pub_group(x["id"]) for x in core.groups_view(g.access)]}
+
+
+@action("create_job_group", "POST", "/job-groups", "jobs.groups", "Aufgaben-Gruppen",
+        "Neue Aufgaben-Gruppe anlegen. jobs = Aufgaben-IDs in Startreihenfolge.", GROUP_PROPS, ["name", "jobs"])
+def a_create_group(a):
+    need("jobs.groups")
+    grp, err = core.group_from_form({k: a[k] for k in GROUP_PROPS if k in a}, None)
+    if err:
+        raise ApiError(400, _t(err))
+    gid = core.jobgroups.new_id(grp["name"], core.group_store.load())
+    core.group_store.put(gid, grp)
+    core.audit_add("jobgroup", "gespeichert", grp["name"], detail=", ".join(grp["jobs"]))
+    core.schedule_all()
+    return {"ok": True, "group": _pub_group(gid)}
+
+
+@action("update_job_group", "PATCH", "/job-groups/{group_id}", "jobs.groups", "Aufgaben-Gruppen",
+        "Aufgaben-Gruppe ändern. Nur angegebene Felder ändern sich.", dict({"group_id": S(STR)}, **GROUP_PROPS), ["group_id"])
+def a_update_group(a):
+    need("jobs.groups")
+    old = _grp(a["group_id"])
+    grp, err = core.group_from_form({k: a[k] for k in GROUP_PROPS if k in a}, old)
+    if err:
+        raise ApiError(400, _t(err))
+    core.group_store.put(a["group_id"], grp)
+    core.audit_add("jobgroup", "gespeichert", grp["name"], detail=", ".join(grp["jobs"]))
+    core.schedule_all()
+    return {"ok": True, "group": _pub_group(a["group_id"])}
+
+
+@action("delete_job_group", "DELETE", "/job-groups/{group_id}", "jobs.groups", "Aufgaben-Gruppen",
+        "Aufgaben-Gruppe löschen. Die Aufgaben selbst bleiben.", {"group_id": S(STR)}, ["group_id"])
+def a_delete_group(a):
+    need("jobs.groups")
+    grp = _grp(a["group_id"])
+    core.group_store.delete(a["group_id"])
+    core.audit_add("jobgroup", "gelöscht", grp["name"])
+    core.schedule_all()
+    return {"ok": True, "deleted": a["group_id"]}
+
+
+@action("run_job_group", "POST", "/job-groups/{group_id}/run", "jobs.run", "Aufgaben-Gruppen",
+        "Alle Aufgaben der Gruppe starten (gemeinsamer Start). dry_run=true für Testläufe. Fortschritt in list_job_groups (run).",
+        {"group_id": S(STR), "dry_run": S(BOOL)}, ["group_id"])
+def a_run_group(a):
+    dry = _bool(a.get("dry_run", False))
+    need("jobs.dryrun" if dry else "jobs.run")
+    grp = _grp(a["group_id"])
+    jobs = core.load_jobs()
+    ok_, text = core.group_run(a["group_id"], by=g.user, dry=dry, allowed=lambda jid: g.access.job_ok(jid, jobs.get(jid)))
+    if not ok_:
+        raise ApiError(409, _t(text))
+    core.audit_add("jobgroup", "Testlauf gestartet" if dry else "gestartet", grp["name"], detail="über API")
+    return {"ok": True, "message": _t(text), "group": _pub_group(a["group_id"])}
+
+
+@action("stop_job_group", "POST", "/job-groups/{group_id}/stop", "jobs.run", "Aufgaben-Gruppen",
+        "Gruppenstart anhalten: Die laufende Aufgabe läuft zu Ende, weitere starten nicht.", {"group_id": S(STR)}, ["group_id"])
+def a_stop_group(a):
+    _grp(a["group_id"])
+    return {"ok": True, "stopped": bool(core.jobgroups.stop(a["group_id"]))}
+
+
+@action("run_job_targets", "POST", "/jobs/{job_id}/run-targets", "jobs.run", "Aufgaben",
+        "Nur bestimmte Ziele einer Aufgabe mit mehreren Zielen spiegeln: failed_only=true startet nur die Ziele neu, die beim letzten "
+        "Lauf fehlgeschlagen sind; sonst targets = Ziel-IDs (main = Hauptziel, sonst die id aus extra_targets). Ohne Folgeaufgaben.",
+        {"job_id": S(STR), "failed_only": S(BOOL), "targets": STRS, "dry_run": S(BOOL)}, ["job_id"])
+def a_run_targets(a):
+    dry = _bool(a.get("dry_run", False))
+    need("jobs.dryrun" if dry else "jobs.run")
+    j = api._job(a["job_id"])
+    if _bool(a.get("failed_only", False)):
+        tg = core.failed_targets(j)
+        if not tg:
+            raise ApiError(400, _t("Beim letzten Lauf ist kein Ziel fehlgeschlagen."))
+    else:
+        tg = [str(x) for x in (a.get("targets") or []) if x]
+        known = {"main"} | {t["id"] for t in core.extra_targets(j)}
+        bad = [x for x in tg if x not in known]
+        if not tg or bad:
+            raise ApiError(400, _t("Unbekanntes Ziel: {0}").replace("{0}", ", ".join(bad) or "–"))
+    if a["job_id"] in core._running:
+        raise ApiError(409, _t("Die Aufgabe läuft bereits."))
+    r = core.start_job(a["job_id"], dry_run=dry, by=g.user, manual=True, solo=True, targets=tg)
+    if r is False:
+        raise ApiError(409, _t("Die Aufgabe konnte nicht gestartet werden (läuft bereits)."))
+    core.audit_add("run", "Testlauf gestartet" if dry else "gestartet", j["name"], detail="über API, nur Ziele: " + ", ".join(tg))
+    return {"started": a["job_id"], "targets": tg, "dry_run": dry, "run": core._current_run.get(a["job_id"]), "queued": r == "queued"}
+
+
+@action("preview_deletions", "POST", "/jobs/{job_id}/preview-deletions", "jobs.preview", "Aufgaben",
+        "Was-wäre-wenn vor dem Speichern: welche Dateien im Ziel der nächste Lauf löschen würde, wenn die Aufgabe mit den angegebenen "
+        "Feldern (source, dest, excludes, selection, include_source_dir, delete_excluded, no_delete) gespeichert würde. Ohne Felder gilt "
+        "die gespeicherte Aufgabe. Liefert deleted_count, deleted_bytes und deleted (bis 500 Pfade). Ändert nichts.",
+        {"job_id": S(STR), "source": S(STR), "dest": S(STR), "excludes": S(STR), "selection": S(STR), "include_source_dir": S(BOOL),
+         "delete_excluded": S(BOOL), "no_delete": S(BOOL)}, ["job_id"], ro=True)
+def a_preview_deletions(a):
+    need("jobs.preview")
+    j = api._job(a["job_id"])
+    f = None
+    if any(k in a for k in ("source", "dest", "excludes", "selection", "include_source_dir", "delete_excluded", "no_delete")):
+        f = {k: j.get(k) for k in ("source", "dest", "excludes", "selection", "include_source_dir", "direction", "delete_excluded", "no_delete")}
+        f.update({k: (_lines(v) if k in ("excludes", "selection") else v) for k, v in a.items() if k in f or k in ("source", "dest")})
+        for k in ("include_source_dir", "delete_excluded", "no_delete"):
+            f[k] = _bool(f.get(k) or False)
+    data, err = core.preview_job(core.preview_job_from(f, j))
+    if err:
+        raise ApiError(400, _t(err))
+    return {"deleted_count": data.get("deleted_count", 0), "deleted_bytes": data.get("deleted_bytes", 0),
+            "deleted": data.get("deleted") or [], "summary": data.get("summary")}
+
+
+@action("get_storage_history", "GET", "/jobs/{job_id}/storage", "jobs.logs", "Aufgaben",
+        "Speicherverbrauch der Ziele über die Zeit: pro Ziel series [{id, label, dest, bytes, files, at, d7, d30, pts [[unix, bytes, "
+        "dateien]]}]. track = wann gemessen wird (off, run = nach jedem erfolgreichen Lauf, daily, weekly).",
+        {"job_id": S(STR), "points": S(BOOL, "auch alle Messpunkte liefern")}, ["job_id"], ro=True)
+def a_get_storage(a):
+    j = api._job(a["job_id"])
+    series = core.usage_hist_view(a["job_id"], j)
+    if not _bool(a.get("points", False)):
+        for x in series:
+            x.pop("pts", None)
+    with core._usage_meas_lock:
+        meas = dict(core._usage_meas.get(a["job_id"]) or {})
+    return {"track": core.usage_track_of(j), "measurement": meas or None, "series": series}
+
+
+@action("measure_storage", "POST", "/jobs/{job_id}/storage/measure", "jobs.preview", "Aufgaben",
+        "Speicherverbrauch aller Ziele jetzt messen (rclone size, im Hintergrund). Ergebnis danach in get_storage_history. "
+        "Optional track setzen (off, run, daily, weekly; braucht jobs.edit).",
+        {"job_id": S(STR), "track": S(STR, enum=["off", "run", "daily", "weekly"])}, ["job_id"])
+def a_measure_storage(a):
+    api._job(a["job_id"])
+    if a.get("track"):
+        need("jobs.edit")
+        core.update_job(a["job_id"], usage_track=a["track"] if a["track"] in core.USAGE_TRACK else "off")
+    return {"ok": True, "started": core.measure_usage_bg(a["job_id"], g.user)}
+
+
+def _pub_hook(hid, h, token=None):
+    names = dict(core.hook_targets())
+    base = _base_url()
+    out = {k: h.get(k) for k in ("name", "target", "action", "enabled", "allow_get", "created", "by", "count", "last_used", "last_ip",
+                                 "last_result")}
+    out.update(id=hid, target_name=names.get(h.get("target"), h.get("target")))
+    if token:
+        out["url"] = f"{base}/hook/{hid}/{token}"
+        out["token_note"] = _t("Die Adresse mit Token wird nur jetzt angezeigt.")
+    else:
+        out["url_hint"] = f"{base}/hook/{hid}/{h.get('hint', '')}…"
+    return out
+
+
+HOOK_PROPS = {"name": S(STR), "target": S(STR, "job:<aufgaben-id> oder group:<gruppen-id>"),
+              "action": S(STR, enum=list(("run", "dry", "verify", "restore", "stop", "status"))),
+              "allow_get": S(BOOL, "auch per GET auslösen (sonst liefert GET nur den Status)"), "enabled": S(BOOL)}
+
+
+@action("list_webhooks", "GET", "/webhooks", "system.webhooks", "Webhooks",
+        "Start-Webhooks (z. B. für Home Assistant oder n8n): POST auf die Adresse startet die Aufgabe oder Gruppe, GET liefert den Status. "
+        "Der Token ist nur beim Anlegen sichtbar.", ro=True)
+def a_list_hooks(a):
+    return {"webhooks": [_pub_hook(hid, h) for hid, h in sorted(core.hook_store.load().items(), key=lambda x: x[1].get("name", "").lower())]}
+
+
+def _hook_check(target, act):
+    if target not in dict(core.hook_targets(g.access)):
+        raise ApiError(400, _t("Bitte eine Aufgabe oder Gruppe wählen."))
+    if act not in core.hooks.ACTIONS or (target.startswith("group:") and act not in ("run", "dry", "stop", "status")):
+        raise ApiError(400, _t("Diese Aktion geht hier nicht."))
+
+
+@action("create_webhook", "POST", "/webhooks", "system.webhooks", "Webhooks",
+        "Start-Webhook anlegen. Liefert url mit Token (nur jetzt sichtbar).", HOOK_PROPS, ["target"])
+def a_create_hook(a):
+    need("system.webhooks")
+    act = a.get("action") or "run"
+    _hook_check(a["target"], act)
+    name = a.get("name") or dict(core.hook_targets())[a["target"]]
+    hid, token = core.hook_store.create(name, a["target"], act, g.user, allow_get=_bool(a.get("allow_get", False)))
+    core.audit_add("system", "Start-Webhook angelegt", name, detail=f"{a['target']} · {act}")
+    return {"ok": True, "webhook": _pub_hook(hid, core.hook_store.load()[hid], token)}
+
+
+@action("update_webhook", "PATCH", "/webhooks/{hook_id}", "system.webhooks", "Webhooks",
+        "Start-Webhook ändern (name, target, action, allow_get, enabled). regenerate=true erzeugt einen neuen Token (alte Adresse "
+        "geht dann nicht mehr) und liefert die neue url.", dict({"hook_id": S(STR), "regenerate": S(BOOL)}, **HOOK_PROPS), ["hook_id"])
+def a_update_hook(a):
+    need("system.webhooks")
+    h = core.hook_store.load().get(a["hook_id"]) or None
+    if not h:
+        raise ApiError(404, _t("Nicht gefunden."))
+    target, act = a.get("target") or h.get("target"), a.get("action") or h.get("action")
+    if "target" in a or "action" in a:
+        _hook_check(target, act)
+    kw = {"target": target, "action": act}
+    if a.get("name"):
+        kw["name"] = str(a["name"]).strip()[:80]
+    for k in ("allow_get", "enabled"):
+        if k in a:
+            kw[k] = _bool(a[k])
+    core.hook_store.update(a["hook_id"], **kw)
+    token = core.hook_store.regenerate(a["hook_id"]) if _bool(a.get("regenerate", False)) else None
+    core.audit_add("system", "Start-Webhook: neuer Token" if token else "Start-Webhook geändert", kw.get("name") or h.get("name", ""))
+    return {"ok": True, "webhook": _pub_hook(a["hook_id"], core.hook_store.load()[a["hook_id"]], token)}
+
+
+@action("delete_webhook", "DELETE", "/webhooks/{hook_id}", "system.webhooks", "Webhooks",
+        "Start-Webhook löschen (die Adresse geht sofort nicht mehr).", {"hook_id": S(STR)}, ["hook_id"])
+def a_delete_hook(a):
+    need("system.webhooks")
+    h = core.hook_store.load().get(a["hook_id"])
+    if not h:
+        raise ApiError(404, _t("Nicht gefunden."))
+    core.hook_store.delete(a["hook_id"])
+    core.audit_add("system", "Start-Webhook gelöscht", h.get("name", a["hook_id"]))
+    return {"ok": True, "deleted": a["hook_id"]}
+
+
+BOT_TEXT = ("bot_tg_chats", "bot_dc_app_id", "bot_dc_public_key", "bot_dc_users", "bot_dc_guild")
+BOT_BOOL = ("bot_tg_enabled", "bot_tg_use_notify", "bot_allow_run", "bot_dc_enabled", "bot_dc_private")
+
+
+@action("get_bot", "GET", "/bot", "system.bot", "Bot",
+        "Telegram- und Discord-Bot zum Starten und Abfragen: Einstellungen (ohne Tokens, nur *_set) und status (läuft, letzte Meldung).", ro=True)
+def a_get_bot(a):
+    s = core.load_settings()
+    out = {k: s.get(k) for k in BOT_TEXT + BOT_BOOL}
+    out.update({k + "_set": bool(s.get(k)) for k in core.BOT_SECRETS})
+    out.update(status=core.bot.status(), discord_endpoint=_base_url() + "/bot/discord")
+    return out
+
+
+@action("update_bot", "PUT", "/bot", "system.bot", "Bot",
+        "Bot-Einstellungen ändern. Telegram: bot_tg_enabled, bot_tg_token (oder bot_tg_use_notify = Token der Telegram-Benachrichtigung), "
+        "bot_tg_chats (erlaubte Chat-IDs). Discord: bot_dc_enabled, bot_dc_app_id, bot_dc_public_key, bot_dc_token, bot_dc_guild, "
+        "bot_dc_users (erlaubte Nutzer-IDs), bot_dc_private. bot_allow_run: Starten/Stoppen erlauben (sonst nur Abfragen). "
+        "Leere Tokens bleiben, *_clear=true löscht. test=true schickt eine Telegram-Testnachricht, register=true meldet den "
+        "Discord-Befehl /mirrorsync an.",
+        dict({k: S(STR) for k in BOT_TEXT + ("bot_tg_token", "bot_dc_token")}, **{k: S(BOOL) for k in BOT_BOOL + (
+            "bot_tg_token_clear", "bot_dc_token_clear", "test", "register")}))
+def a_update_bot(a):
+    need("system.bot")
+    s = core.load_settings()
+    form = {k: (_lines(a[k]) if k in a else (s.get(k) or "")) for k in BOT_TEXT}
+    form.update({k: True for k in BOT_BOOL if (_bool(a[k]) if k in a else bool(s.get(k)))})
+    for k in core.BOT_SECRETS:
+        if a.get(k):
+            form[k] = a[k]
+        if _bool(a.get(k + "_clear", False)):
+            form[k + "_clear"] = True
+    form["action"] = "test" if _bool(a.get("test", False)) else "register" if _bool(a.get("register", False)) else "save"
+    r = gui("POST", "/settings/bot", form=form)
+    msg = done(r)
+    return dict(a_get_bot({}), ok=True, message=msg)

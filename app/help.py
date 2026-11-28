@@ -29,6 +29,10 @@ SECTIONS = [
          "Konto, Hilfe). Das **Suchfeld** darüber springt direkt zur passenden Einstellung, z. B. „2FA“, „Bandbreite“ "
          "oder „Passkeys“; mit `/` springst du ins Suchfeld, mit den Pfeiltasten und Enter wählst du einen Treffer. Am "
          "Handy stehen die Seiten als Knöpfe zum Wischen über dem Inhalt."),
+        ("Einrichtungs-Assistent",
+         "Beim ersten Start ohne Aufgaben führt der Assistent Schritt für Schritt durch: Speicherort anlegen, erste Aufgabe "
+         "mit Quelle, Ziel und Startzeit, Benachrichtigung und ein Testlauf. Jeder Schritt lässt sich überspringen; später "
+         "startest du ihn über **🧭 Einrichtungs-Assistent** in der leeren Übersicht oder unter `/welcome`."),
         ("Meldungen wegklicken",
          "Meldungen wie „Aufgabe entfernt.“ oder „Gespeichert“ oben auf der Seite lassen sich mit dem **×** rechts "
          "schließen."),
@@ -75,9 +79,15 @@ SECTIONS = [
         ("Sichtbar für",
          "Wer die Aufgabe sehen darf: alle oder nur bestimmte Benutzer, Gruppen und API-Keys. Admins sehen immer alles."),
         ("Mehrere Ziele",
-         "Unter **Ziel** → **Weitere Ziele** trägst du zusätzliche Ziele ein, eines je Zeile (höchstens 10). Nach dem "
-         "Hauptziel wird dieselbe Quelle nacheinander in jedes weitere Ziel gespiegelt, alles im selben Lauf und Log. "
-         "Prüflauf, Löschwarnung und Snapshot gelten für das Hauptziel. Nur bei Spiegeln ohne Verschlüsselung."),
+         "Unter **Ziel** → **Weitere Ziele** fügst du mit **＋ Ziel hinzufügen** bis zu 10 zusätzliche Ziele hinzu, jedes mit "
+         "**Durchsuchen** wie bei Quelle und Ziel. Pro Ziel: an/aus (ohne Löschen), **Quellordner selbst mitkopieren** (im "
+         "Ziel entsteht ein Ordner mit dem Namen der Quelle), eigene Filter zusätzlich zu den Ausschlüssen der Aufgabe und "
+         "⧉ Kopieren. Die Reihenfolge änderst du per Ziehen oder mit ↑↓; **gleichzeitig** spiegelt alle weiteren Ziele "
+         "parallel statt nacheinander. Prüflauf, Löschwarnung und Snapshot gelten für das Hauptziel. Nur bei Spiegeln ohne "
+         "Verschlüsselung."),
+        ("Status pro Ziel",
+         "In der Übersicht und im Log zeigt jedes Ziel ein eigenes Kästchen mit ✓ oder ✗. Ist nur ein Teil fehlgeschlagen, "
+         "startet **↻ Nur fehlgeschlagene Ziele** genau diese neu, ohne die erfolgreichen noch einmal zu spiegeln."),
         ("Aus FreeFileSync importieren",
          "**📥 Import** in der Übersicht liest eine `.ffs_batch`- oder `.ffs_gui`-Datei. Jedes Ordnerpaar wird ein "
          "Vorschlag mit Name, Quelle, Ziel, Vergleich, Ausschlüssen, Größenfilter und Versionierung. Windows-Pfade wie "
@@ -108,6 +118,15 @@ SECTIONS = [
         ("Seite Zeitpläne",
          "Zeigt alle Aufgaben nach Art des Starts mit Wochenplan, nächsten Starts und Ketten. Von dort aus lassen sich "
          "Zeiten direkt ändern."),
+        ("Wochenansicht",
+         "Die **📆 Wochenansicht** auf der Seite Zeitpläne zeigt alle festen Startzeiten als Kalender. Einen Eintrag ziehst du "
+         "an eine andere Uhrzeit (in 15-Minuten-Schritten) oder auf einen anderen Tag; der Zeitplan wird sofort gespeichert "
+         "(Recht `jobs.edit`). Bei Zeitplänen mit mehreren Tagen wird nur der gezogene Tag verschoben."),
+        ("Aufgaben-Gruppen",
+         "Unter **🗂 Gruppen** in der Übersicht fasst du mehrere Aufgaben zusammen, z. B. „Alles Fotos“, und startest sie "
+         "gemeinsam: nacheinander (optional bei Fehler anhalten) oder gleichzeitig, als Testlauf oder mit eigenem Zeitplan "
+         "(Cron). Die Gruppen erscheinen als Startknöpfe über der Aufgabenliste. Recht `jobs.groups` zum Anlegen, `jobs.run` "
+         "zum Starten."),
     ]),
     ("options", "⚙️", "Aufgabe: Ausschlüsse und Optionen", "/job/new", [
         ("Ausschlüsse",
@@ -162,11 +181,18 @@ SECTIONS = [
          "den Lauf zum Fehler und stehen im Log. **Vergleich**: automatisch (Prüfsumme, wenn beide Seiten sie können), "
          "nur Größe oder Herunterladen (liest alles, sehr gründlich). Im Log startet **🔎 Jetzt prüfen** einen Prüflauf."),
         ("Wiederherstellungs-Test",
-         "Holt nach einem erfolgreichen Lauf ein paar zufällige Dateien aus dem Ziel zurück (bei Verschlüsselung "
-         "entschlüsselt) und vergleicht sie Byte für Byte mit der Quelle (aus, nach jedem Lauf, wöchentlich, monatlich). "
+         "Holt ein paar zufällige Dateien aus dem Ziel zurück (bei Verschlüsselung entschlüsselt) und vergleicht sie Byte "
+         "für Byte mit der Quelle: nach einem erfolgreichen Lauf (jedes Mal, wöchentlich, monatlich) oder mit **eigenem "
+         "Zeitplan** täglich, wöchentlich, monatlich, quartalsweise, halbjährlich oder jährlich, mit Uhrzeit und Wochentag "
+         "bzw. Tag im Monat. Statt zufälliger Dateien lässt sich ein **bestimmter Ordner** prüfen (zufällige oder alle "
+         "Dateien darin). **Benachrichtigung**: wie die Aufgabe, nie, nur bei Fehler, bei Warnung oder immer. "
          "Einstellbar: Anzahl Dateien und größte Datei in MB. Ein Fehler macht den Lauf zum Fehler und löst die "
          "Benachrichtigung aus; das Ergebnis steht im Verlauf (♻), in Health, Metriken und Wochenbericht. Im Log startet "
          "**♻ Wiederherstellung testen** den Test von Hand (Recht `jobs.run`)."),
+        ("Lösch-Vorschau beim Speichern",
+         "Würden nach einer Änderung an Quelle, Ziel oder Filtern Dateien im Ziel gelöscht, zeigt MirrorSync vor dem "
+         "Speichern eine Liste mit Anzahl und Größe. Du speicherst trotzdem oder brichst ab. Ausschaltbar unter "
+         "Einstellungen → Allgemein → Läufe."),
         ("Löschwarnung",
          "Würde ein Lauf mehr als X % der Dateien im Ziel löschen (ab einer Mindestanzahl), hält er an und wartet auf "
          "**Freigabe** (Recht `jobs.approve`). Schutz vor Ransomware oder einer leeren Quelle. Leer = aus."),
@@ -264,6 +290,10 @@ SECTIONS = [
         ("Statistik",
          "Übertragene Daten, Läufe, Fehler und Laufzeit pro Monat und Aufgabe, mit Datenvolumen-Limit (Einstellungen → "
          "Allgemein)."),
+        ("Speicherverlauf",
+         "**📈 Speicherverlauf** im Log zeigt den Speicherverbrauch jedes Ziels über die Zeit als Diagramm und Tabelle "
+         "(mit Änderung in 7 und 30 Tagen). Gemessen wird mit `rclone size`: von Hand, nach jedem erfolgreichen Lauf, "
+         "täglich oder wöchentlich (Aufgabe → Prüfen & schützen → Speicherverlauf)."),
         ("Duplizieren und Entfernen",
          "⧉ legt eine ausgeschaltete Kopie der Aufgabe an. Entfernen löscht nur die Aufgabe, Dateien in Quelle und Ziel "
          "bleiben."),
@@ -351,7 +381,7 @@ SECTIONS = [
         ("Aufbau der Einstellungen",
          "Die Leiste links ist nach Themen sortiert: **Benutzer & Rechte**, **Sicherheit** (Anmeldung und Sicherheit, "
          "Zugriff, API), **System** (Allgemein, Benachrichtigungen, Sicherung), **Wartung** (Wartungsmodus, Updates, "
-         "Neustart, Logs), **Monitoring** (Überwachung, MQTT) und **Netzwerk** (Bandbreite). Das Suchfeld oben findet jede Einstellung."),
+         "Neustart, Logs), **Monitoring** (Überwachung), **Integrationen** (MQTT, Webhooks, Bot) und **Netzwerk** (Bandbreite). Das Suchfeld oben findet jede Einstellung."),
         ("Dateimanager: Tempo", "Wie schnell Kopieren und Verschieben im Dateimanager laufen."),
         ("Bildvorschau",
          "Vorschaubilder im Dateimanager ein- oder ausschalten und bis zu welcher Dateigröße (Standard 20 MB). Für die "
@@ -464,6 +494,13 @@ SECTIONS = [
         ("Automatische Sicherung",
          "Nach Zeitplan (Cron) in einen Ordner im Container, nur wenn sich etwas geändert hat. Wie beim Export lässt sich "
          "anhaken, was gesichert wird. Anzahl und Alter begrenzen, Passwort, Benachrichtigung."),
+        ("Nach jeder Änderung sichern",
+         "Zusätzlich zum Zeitplan: Nach jeder Änderung an Aufgaben, Speicherorten, Benutzern oder Einstellungen wartet "
+         "MirrorSync die eingestellten Minuten ab (mehrere Änderungen ergeben eine Sicherung) und sichert dann."),
+        ("Kopie auf einem Ziel",
+         "Jede automatische Sicherung wird zusätzlich auf einen Speicherort hochgeladen, z. B. `NAS:backup/mirrorsync`. Dort "
+         "lässt sich eine eigene Anzahl behalten (0 = wie lokal). Schlägt das Hochladen fehl, wird es beim nächsten Mal "
+         "nachgeholt."),
         ("Gespeicherte Sicherungen", "Herunterladen, wiederherstellen oder löschen. Nur für Admins."),
     ]),
     ("misc", "✨", "Oberfläche, App und Versionen", "/changelog", [
@@ -536,6 +573,26 @@ SECTIONS = [
          "`list_share_links`, `create_share_link` und `delete_share_link`, `get_calendar`, `get_mqtt`, `update_mqtt` und "
          "`test_mqtt`, `update_run_settings`. Aufgaben haben neu `track_renames`, `min_size`, `max_size`, `extra_dests`, "
          "`tags`, `priority` und `note`."),
+    ]),
+    ("integr", "🪝", "Webhooks und Bot", "/settings/webhooks", [
+        ("Start-Webhooks",
+         "Einstellungen → Webhooks legt eine geheime Adresse für eine Aufgabe oder Gruppe an. **POST** darauf startet sie "
+         "(oder Testlauf, Prüflauf, Wiederherstellungs-Test, Stopp), **GET** liefert den Status als JSON. Die Adresse mit "
+         "Token ist nur beim Anlegen sichtbar; **Neuer Token** sperrt die alte. Höchstens 30 Aufrufe pro Minute. Recht "
+         "`system.webhooks`.", "curl -X POST {base}/hook/<id>/<token>"),
+        ("Home Assistant und n8n",
+         "Home Assistant: `rest_command` mit der Webhook-Adresse und `method: post`, dann in einer Automation aufrufen. "
+         "n8n: Knoten **HTTP Request** mit Methode POST und der Adresse. Die Antwort enthält `ok`, `message` und `state`.",
+         "rest_command:\n  mirrorsync_fotos:\n    url: \"{base}/hook/<id>/<token>\"\n    method: post"),
+        ("Telegram-Bot",
+         "Einstellungen → Bot: Bot-Token von @BotFather eintragen (oder den der Telegram-Benachrichtigung nutzen) und die "
+         "erlaubten Chat-IDs. Ein unbekannter Chat bekommt seine ID als Antwort. Befehle: `/status`, `/jobs`, `/job <Name>`, "
+         "`/run <Name>`, `/test <Name>`, `/stop <Name>`, `/groups`, `/rungroup <Name>`, `/queue`. Starten und Stoppen nur, "
+         "wenn **Starten erlauben** an ist."),
+        ("Discord-Bot",
+         "Im Discord Developer Portal eine Anwendung anlegen, Application ID, Public Key und Bot-Token eintragen, die "
+         "erlaubten Nutzer-IDs angeben und **Befehl anmelden** klicken. Als Interactions Endpoint die angezeigte Adresse "
+         "`/bot/discord` eintragen (braucht HTTPS von außen). Dann `/mirrorsync befehl:status` usw. Recht `system.bot`."),
     ]),
     ("monitor", "📈", "Überwachung mit Uptime Kuma und Home Assistant", "/settings/monitoring", [
         ("Health-Check /health/jobs",
