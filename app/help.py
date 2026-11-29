@@ -416,7 +416,7 @@ SECTIONS = [
          "Seitenleiste."),
         ("Update-Seite",
          "Oben stehen installierte und neueste Version mit **Jetzt prüfen** und **Jetzt aktualisieren**. Darunter: "
-         "Nach Updates suchen, Automatisch aktualisieren, Container-Infos, der Verlauf der letzten Updates und alte Images."),
+         "Nach Updates suchen, Automatisch aktualisieren (ab einer Uhrzeit an den gewählten Wochentagen), Container-Infos, der Verlauf der letzten Updates und alte Images."),
         ("Selbst aktualisieren",
          "Mit Docker-Socket: Knopf „Jetzt aktualisieren“ oder automatisch einmal am Tag ab einer Uhrzeit, optional das "
          "alte Image danach löschen. **Alte MirrorSync-Images** listet und löscht übrige Images."),
@@ -452,7 +452,7 @@ SECTIONS = [
          "Mit **Befehle erlauben** steuerst du MirrorSync aus Home Assistant. Die Bereiche schaltest du einzeln frei: **Aufgaben** "
          "(Starten, Testlauf, Prüflauf, Wiederherstellungs-Test, fehlgeschlagene Ziele neu starten, Stopp, Schalter „Pausiert“, "
          "Aufgaben-Gruppen starten und stoppen), **Löschwarnungen** (freigeben oder verwerfen), **Updates** (Update-Entität mit "
-         "installierter und neuester Version, „Nach Updates suchen“ und „Installieren“, unter Docker mit Docker-Socket, unter Windows "
+         "installierter und neuester Version, einem Knopf, der „Kein Update verfügbar“ oder „Jetzt aktualisieren“ zeigt und beim Drücken sucht bzw. installiert, unter Docker mit Docker-Socket, unter Windows "
          "über das Release-Paket) und **System** (Neustart, Sicherung jetzt ausführen, Wartungsmodus, Bandbreiten-Limit umschalten). "
          "Dazu kommen Sensoren für Fortschritt, Tempo, Restzeit, Fehler, freien Speicher am Ziel, Health-Check, Warteschlange, "
          "offene Löschwarnungen und je Umgebung der Online-Status. Jeder Befehl steht im Audit-Log unter „MQTT“. "

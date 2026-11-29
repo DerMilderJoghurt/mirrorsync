@@ -852,14 +852,14 @@ def a_update_run_settings(a):
 @action("update_update_settings", "PATCH", "/settings/update", "system.settings", "Einstellungen",
         "Automatische Prüfung auf neue Versionen ein- oder ausschalten (update_check) und den Abstand in Minuten "
         "festlegen (update_interval, 5–43200, Standard 60). Selbst-Update: selfupdate_auto (einmal am Tag automatisch "
-        "aktualisieren, braucht den Docker-Socket) ab selfupdate_time (HH:MM), selfupdate_prune (altes Image nach dem Update löschen, Standard an). update_notify: Benachrichtigung schicken, "
+        "aktualisieren, braucht den Docker-Socket) ab selfupdate_time (HH:MM) an den Wochentagen selfupdate_days (Liste 0 = Montag bis 6 = Sonntag, Standard alle), selfupdate_prune (altes Image nach dem Update löschen, Standard an). update_notify: Benachrichtigung schicken, "
         "wenn eine neue Version verfügbar ist (je Version einmal), update_notify_channels: Kanäle (webhook, smtp, "
         "telegram, apprise; leer = alle eingeschalteten). Nicht angegebene Felder bleiben unverändert.",
         {"update_check": S(BOOL), "update_interval": S(INT), "selfupdate_auto": S(BOOL), "selfupdate_time": S(STR, "HH:MM"),
-         "selfupdate_prune": S(BOOL),
+         "selfupdate_prune": S(BOOL), "selfupdate_days": dict(type="array", items={"type": "integer"}),
          "update_notify": S(BOOL), "update_notify_channels": dict(STRS, description="webhook, smtp, telegram, apprise")})
 def a_update_update_settings(a):
-    _check_keys(a, ("update_check", "update_interval", "selfupdate_auto", "selfupdate_time", "selfupdate_prune",
+    _check_keys(a, ("update_check", "update_interval", "selfupdate_auto", "selfupdate_time", "selfupdate_prune", "selfupdate_days",
                     "update_notify", "update_notify_channels"))
     chans = ([x.strip() for x in _lines(a["update_notify_channels"]).replace(",", "\n").split("\n") if x.strip()]
              if "update_notify_channels" in a else None)
@@ -867,9 +867,14 @@ def a_update_update_settings(a):
         bad = [c for c in chans if c not in core.notify.CHANNELS]
         if bad:
             raise ApiError(400, _t("Unbekannter Kanal.") + " " + ", ".join(bad))
-    if "selfupdate_auto" in a or "selfupdate_time" in a or "selfupdate_prune" in a:
+    if "selfupdate_auto" in a or "selfupdate_time" in a or "selfupdate_prune" in a or "selfupdate_days" in a:
         s = core.load_settings()
         form = {"section": "selfupdate", "selfupdate_time": str(a.get("selfupdate_time", s.get("selfupdate_time") or "04:00"))}
+        days = a.get("selfupdate_days", core.selfupdate_days(s))
+        if not isinstance(days, list) or any(not isinstance(d, int) or isinstance(d, bool) or d not in range(7) for d in days):
+            raise ApiError(400, "selfupdate_days: Liste mit 0 (Montag) bis 6 (Sonntag).")
+        for d in days:
+            form[f"selfupdate_day_{d}"] = "on"
         if _bool(a["selfupdate_auto"]) if "selfupdate_auto" in a else s.get("selfupdate_auto"):
             form["selfupdate_auto"] = "on"
         if _bool(a["selfupdate_prune"]) if "selfupdate_prune" in a else s.get("selfupdate_prune", True):
@@ -879,7 +884,7 @@ def a_update_update_settings(a):
             s = core.load_settings()
             return {"ok": True, "message": _t("Gespeichert."), "update": core.update_status(),
                     "selfupdate": {"auto": bool(s.get("selfupdate_auto")), "time": s.get("selfupdate_time") or "04:00",
-                                   "prune": bool(s.get("selfupdate_prune", True))}}
+                                   "prune": bool(s.get("selfupdate_prune", True)), "days": core.selfupdate_days(s)}}
     cur = core.update_status()
     form = {"section": "update", "update_interval_unit": "min",
             "update_interval_value": str(a.get("update_interval", cur["interval_minutes"]))}
@@ -893,7 +898,7 @@ def a_update_update_settings(a):
     s = core.load_settings()
     return {"ok": True, "message": msg, "update": core.update_status(),
             "selfupdate": {"auto": bool(s.get("selfupdate_auto")), "time": s.get("selfupdate_time") or "04:00",
-                           "prune": bool(s.get("selfupdate_prune", True))}}
+                           "prune": bool(s.get("selfupdate_prune", True)), "days": core.selfupdate_days(s)}}
 
 
 @action("get_dashboard", "GET", "/dashboard", None, "Dashboard",
@@ -2481,7 +2486,7 @@ def _mqtt_view(s=None):
         "error, last_command) und commands (gerade mögliche Befehle mit Thema und Werten). Themen: <topic>/status, <topic>/state, "
         "<topic>/update/state, <topic>/job/<id>/state, <topic>/group/<id>/state, <topic>/env/<id>/state. Befehle (nur mit commands "
         "und erlaubtem Bereich): <topic>/job/<id>/set (run, dry, verify, restore, retry, stop, pause, resume, approve, dismiss), "
-        "<topic>/job/<id>/pause/set (ON, OFF), <topic>/group/<id>/set (run, dry, stop), <topic>/update/set (check, install), "
+        "<topic>/job/<id>/pause/set (ON, OFF), <topic>/group/<id>/set (run, dry, stop), <topic>/update/set (check, install, smart), "
         "<topic>/system/set (restart, backup), <topic>/maintenance/set und <topic>/bandwidth/set (ON, OFF).", ro=True)
 def a_get_mqtt(a):
     need("system.settings")

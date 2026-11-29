@@ -3,6 +3,20 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.4 – 2026-11-29
+**Behoben**
+- Home Assistant zeigte bei der **Update-Entität** „Unbekannt“: Home Assistant akzeptiert in der Update-Meldung nur
+  bestimmte Felder und verwarf die ganze Meldung. Zusatzangaben (Update verfügbar, letzte Prüfung, Installieren möglich,
+  automatische Updates) stehen jetzt in einem eigenen Thema `<basis>/update/info` und erscheinen als Attribute.
+
+**Neu**
+- **Update-Knopf in Home Assistant** mit wechselnder Beschriftung: „Kein Update verfügbar“ (drücken = nach Updates suchen)
+  oder „Jetzt aktualisieren“ (drücken = installieren). Ohne Docker-Socket bzw. ohne Befehlsbereich „Updates“ steht dort
+  „Update verfügbar“ und der Knopf sucht nur. Per MQTT: `<basis>/update/set` mit `smart`.
+- **Automatisch aktualisieren** (Einstellungen → Updates): neben der Uhrzeit jetzt auch die **Wochentage** wählbar.
+- API und MCP: `update_update_settings` mit `selfupdate_days` (0 = Montag bis 6 = Sonntag), `get_self_update` liefert
+  `days`. Hilfe und alle Sprachen ergänzt.
+
 ## 1.60.3 – 2026-11-29
 **Neu: MirrorSync aus Home Assistant steuern (MQTT)**
 - **Update-Entität** in Home Assistant mit installierter und neuester Version, Link und Kurztext zum Release, Knopf

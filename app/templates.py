@@ -3130,7 +3130,7 @@ scope();
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/job/&lt;id&gt;/set</code></td><td><small>run, dry, verify, restore, retry, stop, pause, resume, approve oder dismiss (nur mit Befehlen)</small></td></tr>
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/job/&lt;id&gt;/pause/set</code></td><td><small>ON oder OFF</small></td></tr>
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/group/&lt;id&gt;/set</code></td><td><small>run, dry oder stop</small></td></tr>
-<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/update/set</code></td><td><small>check oder install</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/update/set</code></td><td><small>check, install oder smart (installiert, wenn ein Update da ist, sonst suchen)</small></td></tr>
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/system/set</code></td><td><small>restart oder backup</small></td></tr>
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/maintenance/set</code> · <code>/bandwidth/set</code></td><td><small>ON oder OFF (nur mit Befehlen)</small></td></tr></table></details>
 <p><button class="btn pri">Speichern</button> <button class="btn" name="mqtt_test" value="1">Verbindung testen</button></p></form>
@@ -3174,8 +3174,9 @@ scope();
 <p style="margin-top:14px"><button class="btn pri" {{ "disabled" if not can("system.settings") }}>Speichern</button></p></form>
 {% if selfupd %}<form method="post" class="card" id="selfupdate"><input type="hidden" name="section" value="selfupdate"><h2>Automatisch aktualisieren</h2>
 {% if not su.available %}<p class="mut" style="margin-top:-4px">{{ "Der Programmordner ist schreibgeschützt." if su.windows else "Geht nur mit eingebundenem Docker-Socket (siehe „Container“)." }}</p>{% endif %}
-<label class="check"><input type="checkbox" name="selfupdate_auto" {{ "checked" if su.auto }} {{ "disabled" if not su.available }}> Einmal am Tag selbst aktualisieren</label>
-<div class="row"><div style="flex:0 0 200px"><label>Ab Uhrzeit</label><input type="time" name="selfupdate_time" value="{{ su.time }}"></div></div>
+<label class="check"><input type="checkbox" name="selfupdate_auto" {{ "checked" if su.auto }} {{ "disabled" if not su.available }}> Automatisch selbst aktualisieren (höchstens einmal am Tag)</label>
+<div class="row"><div style="flex:0 0 200px"><label>Ab Uhrzeit</label><input type="time" name="selfupdate_time" value="{{ su.time }}"></div>
+<div><label>An diesen Tagen</label><div style="display:flex;gap:10px;flex-wrap:wrap">{% for d in range(7) %}<label class="check" style="margin:0"><input type="checkbox" name="selfupdate_day_{{ d }}" {{ "checked" if d in (su.days or range(7)) }}> {{ day_names[d] }}</label>{% endfor %}</div></div></div>
 <label class="check"><input type="checkbox" name="selfupdate_prune" {{ "checked" if s.selfupdate_prune is not defined or s.selfupdate_prune }}> Altes Image danach löschen</label>
 <div class="hint">Läuft gerade eine Aufgabe, wartet das Update, bis sie fertig ist. Zeitzone des Containers. Das alte Image wird nur gelöscht, wenn es kein anderer Container mehr verwendet.</div>
 <p style="margin-top:14px"><button class="btn pri" {{ "disabled" if not can("system.settings") }}>Speichern</button></p></form>{% endif %}

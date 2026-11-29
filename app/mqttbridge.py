@@ -4,7 +4,9 @@ mit automatischer Erkennung (MQTT-Discovery) und auf Wunsch Befehlen.
 Themen (Basis = Einstellung mqtt_topic, Standard "mirrorsync"):
   <basis>/status                 online / offline (Last Will, behalten)
   <basis>/state                  JSON: laufende, wartende, fehlgeschlagene Aufgaben, Wartungsmodus, Health, Bandbreite
-  <basis>/update/state           JSON fuer die Home-Assistant-Update-Entitaet (installed_version, latest_version …)
+  <basis>/update/state           JSON fuer die Home-Assistant-Update-Entitaet (nur installed_version, latest_version, title,
+                                 release_url, release_summary, in_progress: HA lehnt weitere Schluessel ab)
+  <basis>/update/info            JSON: update_available, checked, can_install, auto, auto_days … (Attribute)
   <basis>/job/<id>/state         JSON: Status, Fortschritt, Tempo, Restzeit, Fehler, freier Speicher, letzter/naechster Lauf
   <basis>/group/<id>/state       JSON: Aufgaben-Gruppe (laeuft, aktuelle Aufgabe, erledigt)
   <basis>/env/<id>/state         JSON: Umgebung (online, Version, ausstehende Aenderungen)
@@ -12,7 +14,7 @@ Befehle (nur mit mqtt_commands und dem passenden Befehlsbereich):
   <basis>/job/<id>/set           run | dry | verify | restore | retry | stop | pause | resume | approve | dismiss   (Aufgaben/Freigaben)
   <basis>/job/<id>/pause/set     ON | OFF                                                                            (Aufgaben)
   <basis>/group/<id>/set         run | dry | stop                                                                    (Aufgaben)
-  <basis>/update/set             check | install                                                                     (Updates)
+  <basis>/update/set             check | install | smart                                                                    (Updates)
   <basis>/system/set             restart | backup                                                                    (System)
   <basis>/maintenance/set        ON | OFF                                                                            (System)
   <basis>/bandwidth/set          ON (Limit aktiv) | OFF (Limit ausgesetzt)                                           (System)
@@ -85,7 +87,7 @@ def commands_view(c=None):
     if allowed("approve", c):
         out.append({"topic": f"{b}/job/<id>/set", "payloads": ["approve", "dismiss"]})
     if allowed("update", c):
-        out.append({"topic": f"{b}/update/set", "payloads": ["check", "install"] if core.selfupdate_possible() else ["check"]})
+        out.append({"topic": f"{b}/update/set", "payloads": ["check", "install", "smart"] if core.selfupdate_possible() else ["check", "smart"]})
     if allowed("system", c):
         out += [{"topic": f"{b}/system/set", "payloads": ["restart", "backup"]},
                 {"topic": f"{b}/maintenance/set", "payloads": ["ON", "OFF"]},
@@ -218,11 +220,35 @@ def update_state():
         su = {}
     st = (su.get("state") or {}).get("state") if isinstance(su.get("state"), dict) else ""
     latest = u.get("latest") if u.get("update_available") else u.get("current")   # HA zeigt sonst evtl. ein „Update“ auf eine aeltere Version
-    return {"installed_version": u.get("current"), "latest_version": latest, "title": "MirrorSync",
-            "release_url": u.get("url"), "release_summary": (u.get("notes") or "")[:250] or None,
-            "in_progress": st in ("pulling", "running"), "update_available": bool(u.get("update_available")),
+    # Home Assistant prueft das JSON streng: nur diese Schluessel, sonst bleibt die Entitaet „Unbekannt“ (Fehler in 1.60.3)
+    out = {"installed_version": u.get("current"), "latest_version": latest, "title": "MirrorSync",
+           "release_url": u.get("url"), "in_progress": st in ("pulling", "running")}
+    if u.get("notes"):
+        out["release_summary"] = u["notes"][:250]
+    return out
+
+
+def update_info():
+    """Zusatzangaben zum Update (eigenes Thema, als Attribute in Home Assistant)."""
+    u = core.update_status()
+    try:
+        su = core.selfupdate_status()
+    except Exception:  # noqa: BLE001
+        su = {}
+    st = (su.get("state") or {}).get("state") if isinstance(su.get("state"), dict) else ""
+    return {"update_available": bool(u.get("update_available")), "latest": u.get("latest") or "", "current": u.get("current"),
             "checked": iso_time(u.get("checked")), "error": u.get("error") or "", "can_install": bool(core.selfupdate_possible()),
-            "last_update_state": st or ""}
+            "last_update_state": st or "", "auto": bool(su.get("auto")), "auto_time": su.get("time") or "",
+            "auto_days": su.get("days") or [], "button": update_button_label()}
+
+
+def update_button_label():
+    """Beschriftung des Update-Knopfs: „Jetzt aktualisieren“ (bzw. „Update verfügbar“ ohne Installieren) oder „Kein Update verfügbar“."""
+    t = lambda x: core.i18n.t(x, lang=core.i18n.default_lang)
+    u = core.update_status()
+    if u.get("update_available"):
+        return t("Jetzt aktualisieren") if allowed("update") and core.selfupdate_possible() else t("Update verfügbar")
+    return t("Kein Update verfügbar")
 
 
 def group_state(gid, grp, jobs):
@@ -339,13 +365,12 @@ def discovery(cl, jobs):
                                     "value_template": "{{ value_json.version }}", "icon": "mdi:tag", "entity_category": "diagnostic"})
     # Update-Entitaet: installierte und neueste Version, Installieren nur mit Befehlsbereich „Updates“ und wenn moeglich
     upd = {"name": t("Update"), "unique_id": "mirrorsync_update", "state_topic": b + "/update/state", "device_class": "firmware",
+           "json_attributes_topic": b + "/update/info",
            "title": "MirrorSync", "entity_picture": "https://raw.githubusercontent.com/DerMilderJoghurt/mirrorsync/main/app/static/icon-192.png"}
     if cu and core.selfupdate_possible():
         upd.update(command_topic=b + "/update/set", payload_install="install")
     _disc(cl, "update", "update", upd)
-    _btn(cl, cu, ("button", "update_check"), {"name": t("Nach Updates suchen"), "unique_id": "mirrorsync_update_check",
-                                              "command_topic": b + "/update/set", "payload_press": "check", "icon": "mdi:update",
-                                              "entity_category": "config"})
+    _update_button(cl, force=True)
     # System
     _btn(cl, cs, ("button", "restart"), {"name": t("Neu starten"), "unique_id": "mirrorsync_restart", "command_topic": b + "/system/set",
                                          "payload_press": "restart", "device_class": "restart", "entity_category": "config"})
@@ -461,6 +486,20 @@ def discovery(cl, jobs):
     _state["known_envs"] = set(envs)
 
 
+def _update_button(cl, force=False):
+    """Knopf mit wechselnder Beschriftung (seit 1.60.4): drücken = installieren, wenn ein Update da ist, sonst nach Updates suchen.
+    Home Assistant uebernimmt einen neuen Namen nur ueber die Discovery, darum wird sie bei jedem Wechsel neu gesendet."""
+    if not (_state["cfg"] or {}).get("mqtt_discovery"):
+        return
+    label = update_button_label() if allowed("update") else ""
+    if not force and label == _state.get("upd_label"):
+        return
+    _state["upd_label"] = label
+    _btn(cl, bool(label), ("button", "update_check"),
+         {"name": label, "unique_id": "mirrorsync_update_check", "command_topic": base() + "/update/set", "payload_press": "smart",
+          "icon": "mdi:update", "json_attributes_topic": base() + "/update/info"})
+
+
 def _envs():
     try:
         return core.envs.all_views()
@@ -477,6 +516,9 @@ def publish_all(cl, disc=False):
     n = 2
     cl.publish(b + "/state", json.dumps(global_state(jobs), ensure_ascii=False, default=str), qos=0, retain=True)
     cl.publish(b + "/update/state", json.dumps(update_state(), ensure_ascii=False, default=str), qos=0, retain=True)
+    cl.publish(b + "/update/info", json.dumps(update_info(), ensure_ascii=False, default=str), qos=0, retain=True)
+    if not disc:
+        _update_button(cl)
     for jid, j in jobs.items():
         cl.publish(f"{b}/job/{_slug(jid)}/state", json.dumps(job_state(jid, j, jobs), ensure_ascii=False, default=str), qos=0, retain=True)
         n += 1
@@ -590,6 +632,8 @@ def _on_message(cl, userdata, msg):
         elif topic == b + "/update/set":
             if not allowed("update"):
                 return
+            if payload == "smart":   # Knopf: Update da und installierbar -> installieren, sonst suchen
+                payload = "install" if core.update_status().get("update_available") and core.selfupdate_possible() else "check"
             if payload == "check":
                 _audit("Update-Prüfung", f"v{core.VERSION}", cat="system")
                 _later(lambda: (core.check_update_now(), push()), 0)

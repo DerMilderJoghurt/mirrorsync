@@ -743,7 +743,7 @@ LOG_DEFAULTS = {"log_keep_runs": "50", "log_keep_days": "30", "log_keep_unit": "
                 "geoip_mode": "interval", "geoip_time": "03:00", "geoip_dow": "mon",
                 "lock_attempts": "5", "lock_minutes": "15", "lock_notify": True, "require_2fa_mode": "off",
                 "fail_notify": "", "fail_notify_minutes": "15", "audit_keep_days": "365", "update_check": True, "update_interval": "60", "update_notify": False, "update_notify_channels": [],
-                "selfupdate_auto": False, "selfupdate_time": "04:00", "selfupdate_prune": True,
+                "selfupdate_auto": False, "selfupdate_time": "04:00", "selfupdate_prune": True, "selfupdate_days": [0, 1, 2, 3, 4, 5, 6],
                 "startup_update": "check", "startup_update_wait": "120", "env_central_name": "",
                 "win_listen_lan": False, "win_port": "8080", "win_open_browser": True, "env_default": "",
                 "pw_min_len": "8", "pw_min_upper": "0", "pw_min_lower": "0", "pw_min_digit": "0", "pw_min_special": "0",
@@ -792,7 +792,7 @@ def selfupdate_status():
     except Exception as e:  # noqa: BLE001
         print(f"Selbst-Update: {e}", flush=True)
     out = winplat.info() if WINDOWS else selfupdate.info()
-    out.update(auto=bool(s.get("selfupdate_auto")), time=s.get("selfupdate_time") or "04:00",
+    out.update(auto=bool(s.get("selfupdate_auto")), time=s.get("selfupdate_time") or "04:00", days=selfupdate_days(s),
                jobs_running=sorted(_running))
     return out
 
@@ -879,11 +879,20 @@ def _selfupdate_record():
                   info={"Image": st.get("image", ""), "Ablauf": " | ".join(st.get("log") or [])[-1500:]})
 
 
+def selfupdate_days(s=None):
+    """Wochentage fuer das automatische Selbst-Update (0 = Montag … 6 = Sonntag, seit 1.60.4). Leer/ungueltig = jeden Tag."""
+    d = (s or load_settings()).get("selfupdate_days")
+    d = sorted({x for x in d if isinstance(x, int) and 0 <= x <= 6}) if isinstance(d, list) else []
+    return d or list(range(7))
+
+
 def _selfupdate_due(s):
     """Automatisches Selbst-Update: einmal am Tag ab der eingestellten Uhrzeit, sobald keine Aufgabe laeuft."""
     if not s.get("selfupdate_auto") or not selfupdate_possible():
         return False
     now = time.strftime("%H:%M")
+    if datetime.datetime.now().weekday() not in selfupdate_days(s):
+        return False
     return now >= (s.get("selfupdate_time") or "04:00") and s.get("selfupdate_last_auto") != time.strftime("%Y-%m-%d") and not _running
 
 
@@ -6646,11 +6655,14 @@ def _general_page(gpage):
             msg = "Gespeichert. Gilt ab dem nächsten Start."
     elif request.method == "POST" and request.form.get("section") == "selfupdate":
         tm = (request.form.get("selfupdate_time") or "").strip()
+        days = [d for d in range(7) if request.form.get(f"selfupdate_day_{d}")]
         if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", tm):
             err = "Uhrzeit bitte als HH:MM angeben."
+        elif "selfupdate_auto" in request.form and not days:
+            err = "Bitte mindestens einen Wochentag wählen."
         else:
             s.update(selfupdate_auto="selfupdate_auto" in request.form, selfupdate_time=tm,
-                     selfupdate_prune="selfupdate_prune" in request.form)
+                     selfupdate_prune="selfupdate_prune" in request.form, selfupdate_days=days or list(range(7)))
             save_settings(s)
             msg = "Gespeichert."
     elif request.method == "POST" and request.form.get("section") == "update" and request.form.get("check_only"):
