@@ -399,6 +399,12 @@ SECTIONS = [
         ("Anmeldung und Sicherheit",
          "Konto nach so vielen Fehlversuchen für X Minuten sperren, 2FA erzwingen (aus, für neue oder alle Benutzer) und "
          "über fehlgeschlagene Anmeldungen benachrichtigen."),
+        ("Kennwortrichtlinie",
+         "Unter **Kennwortrichtlinie** legst du fest, wie lang ein Passwort mindestens sein muss (8 bis 128 Zeichen) und "
+         "wie viele **Großbuchstaben**, **Kleinbuchstaben**, **Zahlen** und **Sonderzeichen** es mindestens enthalten muss "
+         "(0 = egal). Gilt beim Anlegen eines Benutzers und bei jeder Passwortänderung, auch per API; bestehende Passwörter "
+         "bleiben gültig. Unter jedem Passwortfeld steht, was gerade verlangt wird. Per API: `update_security_settings` mit "
+         "`pw_min_len`, `pw_min_upper`, `pw_min_lower`, `pw_min_digit`, `pw_min_special`."),
         ("IP-Adresse und Land",
          "Hinter einem Reverse-Proxy (z. B. Nginx Proxy Manager) den Haken setzen, damit die echte IP erkannt wird. Die "
          "Länder-Datenbank (DB-IP Lite) wird automatisch geladen und nach Intervall oder Zeitplan erneuert."),
@@ -618,6 +624,10 @@ SECTIONS = [
          "Name, Adresse (z. B. `http://192.168.1.20:8080`) und Key eintragen. In der Umgebung gelten die Rechte des Keys, "
          "im Audit-Log dort steht „Zentrale (Name, Benutzer)“. Rechte in der Zentrale: `envs.view` zum Umschalten, "
          "`envs.manage` zum Verwalten."),
+        ("Standard-Umgebung",
+         "Unter **Standard-Umgebung** wählst du, welche Umgebung nach jeder Anmeldung gleich geöffnet ist (oder **Diese "
+         "Instanz**). Die Umgebung ist in der Liste mit **★ Standard** markiert. Danach schaltest du wie gewohnt um. Recht "
+         "`envs.manage`, per API `set_default_environment`."),
         ("Nicht erreichbar: Änderungen vormerken",
          "Ist eine Umgebung aus (PC aus, VPN weg), zeigt die Zentrale die zuletzt geladenen Seiten mit dem Hinweis "
          "„Stand vom …“. Speicherst du dort etwas, wird die Änderung **vorgemerkt** und beim nächsten Kontakt automatisch "

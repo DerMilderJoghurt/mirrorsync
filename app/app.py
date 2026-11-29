@@ -745,7 +745,8 @@ LOG_DEFAULTS = {"log_keep_runs": "50", "log_keep_days": "30", "log_keep_unit": "
                 "fail_notify": "", "fail_notify_minutes": "15", "audit_keep_days": "365", "update_check": True, "update_interval": "60", "update_notify": False, "update_notify_channels": [],
                 "selfupdate_auto": False, "selfupdate_time": "04:00", "selfupdate_prune": True,
                 "startup_update": "check", "startup_update_wait": "120", "env_central_name": "",
-                "win_listen_lan": False, "win_port": "8080", "win_open_browser": True,
+                "win_listen_lan": False, "win_port": "8080", "win_open_browser": True, "env_default": "",
+                "pw_min_len": "8", "pw_min_upper": "0", "pw_min_lower": "0", "pw_min_digit": "0", "pw_min_special": "0",
                 "restart_auto": False, "restart_time": "04:30", "restart_days": [6],
                 "max_parallel": "0", "share_max_days": "30", "share_enabled": True, "thumbs": True, "thumbs_max_mb": "20", "save_delete_check": True,
                 "ical_days": "14", "monitor_public": False, "volume_limit_gb": "", "volume_warn_pct": "80", "volume_notify": True, "volume_stop": False}
@@ -3341,6 +3342,11 @@ def auth():
         if wants_json:
             return {"ok": False, "error": i18n.t("Bitte zuerst die Zwei-Faktor-Anmeldung einrichten (Einstellungen → Mein Konto).")}, 403
         return redirect(url_for("account"))
+    if "env_init" not in session:   # Standard-Umgebung einmal pro Anmeldung waehlen (seit 1.60.2)
+        session["env_init"] = 1
+        de = load_settings().get("env_default") or ""
+        if de and not session.get("env") and g.access.has("envs.view") and envs.get(de) and request.method == "GET":
+            session["env"] = de
     px = envs.maybe_proxy()   # gewaehlte Umgebung: Anfrage dorthin weiterreichen (seit 1.60.0)
     if px is not None:
         return px
@@ -3749,7 +3755,7 @@ def setup():
         elif pw != request.form.get("password2", ""):
             err = "Die Passwörter stimmen nicht überein."
         else:
-            err = users.password_problem(pw)
+            err = pw_problem(pw)
         if not err:
             with users._lock:
                 if store.load():   # jemand war schneller
@@ -6466,9 +6472,17 @@ def _general_page(gpage):
     if request.method == "POST" and request.form.get("section") == "security":
         f = request.form
         a, m = f.get("lock_attempts", "").strip(), f.get("lock_minutes", "").strip()
+        pwv = {k: (f.get(k) if k in f else s.get(k) or PW_POLICY_DEFAULTS[k]).strip() for k in PW_POLICY_DEFAULTS}
         if not a.isdigit() or int(a) > 100 or not m.isdigit() or int(m) > 525600:
             err = "Sperre: Anzahl 0 bis 100, Dauer 0 bis 525600 Minuten."
+        elif not pwv["pw_min_len"].isdigit() or not 8 <= int(pwv["pw_min_len"]) <= 128:
+            err = "Kennwortrichtlinie: Mindestlänge 8 bis 128 Zeichen."
+        elif any(not pwv[k].isdigit() or int(pwv[k]) > 32 for k in PW_POLICY_DEFAULTS if k != "pw_min_len"):
+            err = "Kennwortrichtlinie: je Zeichenart 0 bis 32."
+        elif sum(int(pwv[k]) for k in PW_POLICY_DEFAULTS if k != "pw_min_len") > int(pwv["pw_min_len"]):
+            err = "Kennwortrichtlinie: Die Zeichenarten zusammen dürfen nicht mehr sein als die Mindestlänge."
         else:
+            s.update({k: str(int(v)) for k, v in pwv.items()})
             s.update(lock_attempts=str(int(a)), lock_minutes=str(int(m)), lock_notify=f.get("fail_notify") in ("lock", "every"),
                      fail_notify=f.get("fail_notify") if f.get("fail_notify") in ("off", "lock", "every") else "lock",
                      fail_notify_minutes=str(max(1, min(1440, int(f.get("fail_notify_minutes") or 15)))) if (f.get("fail_notify_minutes") or "15").isdigit() else "15",
@@ -7536,8 +7550,8 @@ def user_edit(name=None):
             err = "Benutzername: 1-32 Zeichen, Buchstaben, Ziffern, - _ . @"
         elif not name and store.taken(new_name):
             err = f"Benutzer '{store.find(new_name) or new_name}' existiert schon (Groß-/Kleinschreibung zählt nicht)."
-        elif (pw or not name) and users.password_problem(pw):
-            err = users.password_problem(pw)
+        elif (pw or not name) and pw_problem(pw):
+            err = pw_problem(pw)
         elif pw and pw != f.get("password2", ""):
             err = "Die Passwörter stimmen nicht überein."
         elif not within(all_roles.get(role)) or (name and not within(all_roles.get(u.get("role")))):
@@ -7748,7 +7762,7 @@ def account():
             elif pw != pw2:
                 err = "Die neuen Passwörter stimmen nicht überein."
             else:
-                err = users.password_problem(pw)
+                err = pw_problem(pw)
             if not err:
                 sv = u.get("sv", 1) + 1
                 store.update(g.user, hash=users.hash_password(pw), sv=sv)
@@ -8412,6 +8426,44 @@ def hook_call(hid, token):
 
 
 # ---------------------------------------------------------------- Umgebungen (seit 1.60.0)
+PW_POLICY_DEFAULTS = {"pw_min_len": "8", "pw_min_upper": "0", "pw_min_lower": "0", "pw_min_digit": "0", "pw_min_special": "0"}
+PW_KINDS = (("pw_min_upper", "Großbuchstaben (mind. {0})", str.isupper), ("pw_min_lower", "Kleinbuchstaben (mind. {0})", str.islower),
+            ("pw_min_digit", "Zahlen (mind. {0})", str.isdigit), ("pw_min_special", "Sonderzeichen (mind. {0})", lambda c: not c.isalnum()))
+
+
+def pw_policy():
+    """Kennwortrichtlinie aus den Einstellungen (seit 1.60.2) als Zahlen."""
+    s = load_settings()
+    out = {}
+    for k, d in PW_POLICY_DEFAULTS.items():
+        try:
+            out[k] = int(s.get(k) or d)
+        except ValueError:
+            out[k] = int(d)
+    out["pw_min_len"] = max(8, out["pw_min_len"])
+    return out
+
+
+def pw_rules_text():
+    """Kennwortrichtlinie als Satz für die Hinweise unter Passwortfeldern."""
+    p = pw_policy()
+    parts = [i18n.t(txt, p[k]) for k, txt, _f in PW_KINDS if p[k]]
+    if not parts:
+        return i18n.t("Mindestens {0} Zeichen.", p["pw_min_len"])
+    return i18n.t("Mindestens {0} Zeichen, darin {1}.", p["pw_min_len"], ", ".join(parts))
+
+
+def pw_problem(pw):
+    """Fehlermeldung, wenn pw die Kennwortrichtlinie nicht erfüllt, sonst None."""
+    p = pw_policy()
+    miss = [i18n.t("Länge (mind. {0} Zeichen)", p["pw_min_len"])] if len(pw) < p["pw_min_len"] else []
+    miss += [i18n.t(txt, p[k]) for k, txt, fn in PW_KINDS if p[k] and sum(1 for c in pw if fn(c)) < p[k]]
+    return i18n.t("Das Passwort erfüllt die Kennwortrichtlinie nicht: {0}.", ", ".join(miss)) if miss else None
+
+
+app.jinja_env.globals["PW_RULES"] = pw_rules_text
+
+
 @app.get("/env/switch/<eid>")
 def env_switch(eid):
     back = request.args.get("back") or "/"
@@ -8477,6 +8529,16 @@ def environments_settings(standalone=False):
                 msg = i18n.t("Gespeichert, verbunden (v{0}).", info) if ok else i18n.t("Gespeichert, aber keine Verbindung: {0}", info)
             elif not err:
                 err = "Diese Umgebung gibt es nicht."
+        elif act == "default_env":
+            de = f.get("default") or ""
+            if de and not envs.get(de):
+                err = "Diese Umgebung gibt es nicht."
+            else:
+                st = load_settings()
+                st["env_default"] = de
+                save_settings(st)
+                audit_add("system", "Standard-Umgebung geändert", (envs.get(de) or {}).get("name") or i18n.t("diese Instanz"))
+                msg = "Standard-Umgebung gespeichert. Sie wird nach jeder Anmeldung gewählt."
         elif act == "central_name":
             st = load_settings()
             st["env_central_name"] = (f.get("central_name") or "").strip()[:60]
@@ -8512,6 +8574,7 @@ def environments_settings(standalone=False):
     rows = [envs.view(k, v, with_queue=True) for k, v in sorted(envs.load().items(), key=lambda kv: kv[1].get("name", "").lower())]
     return render_template("environments.html", envs=rows, msg=msg, err=err, cur=session.get("env") or "",
                            central_name=load_settings().get("env_central_name") or "", own_url=request.host_url.rstrip("/"),
+                           env_default=envs.default_id(),
                            edit=request.args.get("edit") or "", standalone=standalone,
                            base="/environments" if standalone else "/settings/environments")
 
@@ -9366,7 +9429,7 @@ def help_page():
 
 @app.post("/changelog/seen")
 def changelog_seen():
-    if g.user and not g.get("bridge"):
+    if g.user and not g.get("bridge") and not g.get("central"):
         u = store.get(g.user)
         if u is not None and u.get("seen_version") != VERSION:
             store.update(g.user, seen_version=VERSION)
@@ -9376,6 +9439,8 @@ def changelog_seen():
 def whats_new():
     """Versionshinweise seit der zuletzt gesehenen Version des Benutzers (einmal nach einem Update)."""
     if not g.get("user") or g.get("bridge") or request.path.startswith(("/changelog", "/setup", "/login")):
+        return None
+    if g.get("central"):   # Zentrale bedient diese Instanz: kein Versionsfenster (kam sonst bei jedem Klick, seit 1.60.2)
         return None
     u = store.get(g.user) or {}
     seen = u.get("seen_version")

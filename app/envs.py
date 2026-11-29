@@ -258,6 +258,12 @@ def _headers(env, user="", lang=""):
             "X-MirrorSync-Central-Name": urllib.parse.quote(central_name())}
 
 
+def default_id():
+    """Standard-Umgebung (nach der Anmeldung gewählt, seit 1.60.2); "" = diese Instanz."""
+    de = core.load_settings().get("env_default") or ""
+    return de if de and get(de) else ""
+
+
 def central_name():
     return (core.load_settings().get("env_central_name") or "").strip() or "Zentrale"
 

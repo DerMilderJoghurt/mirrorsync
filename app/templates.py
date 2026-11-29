@@ -2006,7 +2006,7 @@ code{font-family:ui-monospace,monospace;font-size:12px;background:var(--card2);b
 <label for="u">Benutzername</label><input id="u" type="text" name="user" value="{{ user }}" autocomplete="username" {{ "" if user or (mode == "setup" and need_token) else "autofocus" }} required>
 <label for="pw">Passwort</label><input id="pw" type="password" name="password" autocomplete="{{ 'new-password' if mode == 'setup' else 'current-password' }}" {{ "autofocus" if user and mode != "setup" }} required>
 {% if mode == "setup" %}<label for="pw2">Passwort wiederholen</label><input id="pw2" type="password" name="password2" autocomplete="new-password" required>
-<p class="sub" style="margin:8px 0 16px;font-size:12.5px">Mindestens 8 Zeichen. Im nächsten Schritt kannst du optional 2FA und einen Passkey einrichten.</p>
+<p class="sub" style="margin:8px 0 16px;font-size:12.5px">{{ PW_RULES() }} Im nächsten Schritt kannst du optional 2FA und einen Passkey einrichten.</p>
 <button>Admin anlegen</button>
 {% else %}<label class="check"><input type="checkbox" name="remember" checked> Angemeldet bleiben (30 Tage)</label>
 <button>Anmelden</button>
@@ -2497,7 +2497,7 @@ render()})()</script>
 <div class="card" id="envs"><h2>🌐 Umgebungen</h2>
 {% if standalone %}<p class="hint" style="margin-top:-4px">Hier und unter <a href="/settings/environments">Einstellungen → Umgebungen</a> verwaltest du dieselben Umgebungen.</p>{% endif %}<p class="hint" style="margin-top:-4px">Diese Instanz als Zentrale: weitere MirrorSync-Installationen (Docker oder Windows) hinzufügen und hier bedienen. Nach dem Umschalten (links in der Leiste oder oben auf jeder Seite) siehst du die komplette Oberfläche der Umgebung, mit den Rechten ihres API-Keys. Ist eine Umgebung gerade nicht erreichbar, zeigt MirrorSync die zuletzt geladenen Seiten und merkt Änderungen vor. Sie werden beim nächsten Kontakt automatisch der Reihe nach übertragen.</p>
 {% if envs %}<table><tr><th>Umgebung</th><th>Zustand</th><th class="hide-sm">Ausstehend</th><th style="text-align:right">Aktionen</th></tr>
-{% for e in envs %}<tr id="env-{{ e.id }}"><td><b>{{ e.name }}</b>{% if cur == e.id %} <span class="tag ok">gewählt</span>{% endif %}<div class="path" style="word-break:break-all">{{ e.url }}</div><small class="mut">Key {{ e.token_hint }}{% if not e.verify_tls %} · Zertifikat wird nicht geprüft{% endif %}</small></td>
+{% for e in envs %}<tr id="env-{{ e.id }}"><td><b>{{ e.name }}</b>{% if cur == e.id %} <span class="tag ok">gewählt</span>{% endif %}{% if env_default == e.id %} <span class="tag">★ Standard</span>{% endif %}<div class="path" style="word-break:break-all">{{ e.url }}</div><small class="mut">Key {{ e.token_hint }}{% if not e.verify_tls %} · Zertifikat wird nicht geprüft{% endif %}</small></td>
 <td>{% if e.online and not e.refused %}<span class="tag ok">● verbunden</span>{% if e.version %} <small>v{{ e.version }}</small>{% endif %}{% elif e.refused %}<span class="tag fehler">abgelehnt</span>{% elif e.online is none %}<span class="tag">noch nicht geprüft</span>{% else %}<span class="tag fehler">● nicht erreichbar</span>{% endif %}
 <div><small class="mut">{% if e.last_ok %}{{ _("zuletzt erreicht {0}", e.last_ok|dt) }}{% else %}noch nie erreicht{% endif %}{% if e.last_check %} · {{ _("geprüft {0}", e.last_check|dt) }}{% endif %}</small></div>{% if e.last_error %}<div><small class="fehler">{{ e.last_error }}</small></div>{% endif %}</td>
 <td class="hide-sm">{% if e.pending %}<a href="#q-{{ e.id }}"><b>{{ _("{0} ausstehend", e.pending) }}</b></a>{% else %}<small class="mut">keine</small>{% endif %}{% if e.failed %}<br><a href="#q-{{ e.id }}" class="fehler">{{ _("{0} fehlgeschlagen", e.failed) }}</a>{% endif %}<br><small class="mut">{{ _("{0} Seiten offline verfügbar", e.cached_pages) }}</small></td>
@@ -2522,6 +2522,10 @@ render()})()</script>
 <div style="flex:1 1 200px;align-self:flex-end"><label class="check"><input type="checkbox" name="verify" {{ "checked" if not ed or ed.verify_tls }}> TLS-Zertifikat prüfen</label></div></div>
 <div class="hint">So geht es: In der anderen Instanz unter Einstellungen → API einen Key erstellen, mit passender Rolle (z. B. Admin) und dem Haken <b>„Zentrale darf die Weboberfläche über diesen Key bedienen“</b>. Diese Instanz muss die andere erreichen können (Adresse und Port). Die Windows-Version ist ab Werk nur am eigenen PC erreichbar: dort unter Einstellungen → Windows „Im Netzwerk erreichbar“ einschalten. Die andere Instanz braucht Version 1.60.0 oder neuer.</div>
 <p style="margin-top:14px"><button class="btn pri">{{ "Speichern und verbinden" if ed else "Hinzufügen und verbinden" }}</button>{% if ed %} <a class="btn" href="{{ base }}">Abbrechen</a>{% endif %}</p></form>
+<form method="post" class="card" id="envdefault"><input type="hidden" name="action" value="default_env"><h2>Standard-Umgebung</h2>
+<div class="row"><div style="flex:0 1 320px"><label for="envdef">Nach der Anmeldung wählen</label><select name="default" id="envdef"><option value="">Diese Instanz</option>{% for e in envs %}<option value="{{ e.id }}" {{ "selected" if env_default == e.id }}>{{ e.name }}</option>{% endfor %}</select></div></div>
+<div class="hint">Gilt für alle Benutzer mit dem Recht, Umgebungen zu nutzen, einmal nach jeder Anmeldung. Danach kannst du wie gewohnt umschalten, auch zurück zu dieser Instanz.</div>
+<p><button class="btn pri">Speichern</button></p></form>
 <form method="post" class="card" id="central"><input type="hidden" name="action" value="central_name"><h2>Name dieser Instanz</h2>
 <div class="row"><div style="flex:0 1 320px"><label for="cname">Anzeigename</label><input type="text" name="central_name" id="cname" maxlength="60" value="{{ central_name }}" placeholder="Zentrale"></div></div>
 <div class="hint">Erscheint im Umschalter und im Audit-Log der Umgebungen („über Zentrale …“).</div>
@@ -2730,7 +2734,7 @@ window.hCopy=function(b){const t=b.parentElement.querySelector('code').textConte
 <label>Rolle</label><select name="role">{% for rid, r in roles.items() %}<option value="{{ rid }}" {{ "selected" if (form.get('role') or u.role) == rid }}>{{ r.name }}{% if r.description %} – {{ r.description }}{% endif %}</option>{% endfor %}</select>
 <div class="row"><div><label>{{ "Neues Passwort (leer = unverändert)" if name else "Passwort" }}</label><input type="password" name="password" autocomplete="new-password" {{ "" if name else "required" }}></div>
 <div><label>Passwort wiederholen</label><input type="password" name="password2" autocomplete="new-password" {{ "" if name else "required" }}></div></div>
-<div class="hint">Mindestens 8 Zeichen.{% if name %} Bei Änderung von Passwort oder Rolle wird der Benutzer überall abgemeldet.{% endif %}</div>
+<div class="hint">{{ PW_RULES() }}{% if name %} Bei Änderung von Passwort oder Rolle wird der Benutzer überall abgemeldet.{% endif %}</div>
 {% if can("groups.manage") and all_groups %}<h3 style="margin-top:22px">Gruppen</h3><input type="hidden" name="grp_form" value="1">
 <div class="picklist" style="margin:0">{% for gid, x in all_groups %}<label class="check"><input type="checkbox" name="grp" value="{{ gid }}" {{ "checked" if gid in my_groups }} {{ "disabled" if not x.editable }}> {{ x.name }}{% if x.description %} <small class="mut">– {{ x.description }}</small>{% endif %}</label>{% endfor %}</div>
 <div class="hint">Gruppen geben zusätzliche Rechte und Sichtbarkeit. Ausgegraut: Gruppe hat Rechte, die du selbst nicht hast.</div>
@@ -2852,7 +2856,7 @@ async function pkAdd(){const m=document.getElementById('pkmsg');m.className='hin
 <label>Aktuelles Passwort</label><input type="password" name="old" autocomplete="current-password" required>
 <div class="row"><div><label>Neues Passwort</label><input type="password" name="password" autocomplete="new-password" required></div>
 <div><label>Wiederholen</label><input type="password" name="password2" autocomplete="new-password" required></div></div>
-<div class="hint">Mindestens 8 Zeichen. Andere angemeldete Geräte werden abgemeldet.</div>
+<div class="hint">{{ PW_RULES() }} Andere angemeldete Geräte werden abgemeldet.</div>
 <p style="margin-top:16px"><button class="btn pri">Passwort ändern</button></p></form>{% endif %}
 {% if not welcome and not force_2fa %}{% include "tabs_end.html" %}{% endif %}{% endblock %}
 """,
@@ -3245,6 +3249,9 @@ scope();
 <option value="off" {{ "selected" if fm == "off" }}>nie</option></select></div>
 <div><label>Höchstens eine Meldung alle … Minuten</label><input type="text" inputmode="numeric" name="fail_notify_minutes" value="{{ s.fail_notify_minutes or 15 }}"></div></div>
 <div class="hint">Versand über die Standard-Kanäle unter <a href="/settings">Benachrichtigungen</a> (Webhook, E-Mail, Telegram). Fehlversuche innerhalb der Drosselzeit werden gesammelt und mit der nächsten Meldung geschickt. Eine Sperre wird immer sofort gemeldet.</div>
+<h3 id="pwpolicy">Kennwortrichtlinie</h3>
+<div class="row">{% for k, l in [("pw_min_len", "Mindestlänge (Zeichen)"), ("pw_min_upper", "Großbuchstaben"), ("pw_min_lower", "Kleinbuchstaben"), ("pw_min_digit", "Zahlen"), ("pw_min_special", "Sonderzeichen")] %}<div style="flex:1 1 140px"><label for="{{ k }}">{{ l }}</label><input type="number" min="{{ 8 if k == 'pw_min_len' else 0 }}" max="{{ 128 if k == 'pw_min_len' else 32 }}" name="{{ k }}" id="{{ k }}" value="{{ s[k] or (8 if k == 'pw_min_len' else 0) }}"></div>{% endfor %}</div>
+<div class="hint">Gilt beim Anlegen eines Benutzers und bei jeder Passwortänderung, bestehende Passwörter bleiben gültig. Bei den Zeichenarten ist es jeweils die Mindestanzahl, 0 = egal. Sonderzeichen sind alles außer Buchstaben und Zahlen, auch Leerzeichen. Jetzt: {{ PW_RULES() }}</div>
 <h3 id="proxy">IP-Adresse und Land</h3>
 <label class="check"><input type="checkbox" name="trust_proxy" {{ "checked" if s.trust_proxy }}> MirrorSync läuft hinter einem Reverse-Proxy (z. B. Nginx Proxy Manager, Traefik, Caddy): IP-Adresse aus dem Header X-Forwarded-For verwenden</label>
 <div class="hint">Nur einschalten, wenn wirklich ein Proxy davor sitzt, sonst kann jeder eine falsche Adresse vorgeben. Deine Adresse gerade: <code>{{ my_ip }}</code> {{ my_loc.flag }} {{ my_loc.name }}{% if fwd and not s.trust_proxy %} · Der Browser kam über einen Proxy (<code>X-Forwarded-For: {{ fwd }}</code>), Häkchen setzen.{% endif %}</div>

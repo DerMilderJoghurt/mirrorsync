@@ -3,6 +3,21 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.2 – 2026-11-29
+**Neu**
+- **Kennwortrichtlinie** (Einstellungen → Anmeldung und Sicherheit): Mindestlänge (8 bis 128 Zeichen) und Mindestanzahl
+  an **Großbuchstaben**, **Kleinbuchstaben**, **Zahlen** und **Sonderzeichen**. Gilt beim Anlegen von Benutzern, bei der
+  Ersteinrichtung und bei jeder Passwortänderung, auch per API; bestehende Passwörter bleiben gültig. Unter jedem
+  Passwortfeld steht, was verlangt wird, eine Fehlermeldung nennt genau, was fehlt.
+- **Standard-Umgebung** (Umgebungen): Eine Umgebung (oder diese Instanz) wird nach jeder Anmeldung gleich geöffnet,
+  in der Liste mit **★ Standard** markiert.
+- API und MCP: `update_security_settings` mit `pw_min_len`, `pw_min_upper`, `pw_min_lower`, `pw_min_digit`,
+  `pw_min_special`; `set_default_environment`, `list_environments` liefert `default`. Hilfe und alle Sprachen ergänzt.
+
+**Behoben**
+- In einer Umgebung ging das Fenster „Neu in MirrorSync“ bei jedem Klick im Menü wieder auf. Wird eine Instanz über
+  die Zentrale bedient, erscheint es jetzt nicht mehr (die Zentrale zeigt ihr eigenes einmal).
+
 ## 1.60.1 – 2026-11-29
 **Behoben (Windows)**
 - **Neu starten** (Symbol im Infobereich und in der Oberfläche) brach bei beiden Windows-Varianten mit der Meldung

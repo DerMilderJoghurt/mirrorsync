@@ -746,7 +746,8 @@ def a_preview_paths(a):
 
 # ================================================================= Allgemeine Einstellungen
 LOG_KEYS = ("log_keep_runs", "log_keep_days", "audit_keep_days")
-SEC_KEYS = ("lock_attempts", "lock_minutes", "fail_notify", "fail_notify_minutes", "trust_proxy", "geoip_auto", "geoip_days", "geoip_mode", "geoip_time", "geoip_dow", "public_url", "require_2fa_mode")
+SEC_KEYS = ("lock_attempts", "lock_minutes", "fail_notify", "fail_notify_minutes", "trust_proxy", "geoip_auto", "geoip_days", "geoip_mode", "geoip_time", "geoip_dow", "public_url", "require_2fa_mode",
+            "pw_min_len", "pw_min_upper", "pw_min_lower", "pw_min_digit", "pw_min_special")
 
 
 @action("get_settings", "GET", "/settings/general", "system.settings", "Einstellungen",
@@ -1048,12 +1049,14 @@ def a_update_logs(a):
         "Sperre nach Fehlversuchen (lock_attempts, lock_minutes), Meldung (fail_notify off|lock|every, fail_notify_minutes), "
         "require_2fa_mode (2FA erzwingen: off = nur pro Benutzer, new = neue Benutzer bekommen require_2fa, all = für alle Benutzer), "
         "trust_proxy, geoip_auto, geoip_mode (interval = alle geoip_days Tage: 1, 7, 14, 30, 60, 90; schedule = zu geoip_time HH:MM an den "
-        "Wochentagen geoip_dow, z. B. \"mon,thu\"), public_url.",
+        "Wochentagen geoip_dow, z. B. \"mon,thu\"), public_url. Kennwortrichtlinie: pw_min_len (Mindestlänge 8 bis 128), "
+        "pw_min_upper, pw_min_lower, pw_min_digit, pw_min_special (Mindestanzahl Groß-, Kleinbuchstaben, Zahlen, Sonderzeichen, 0 bis 32).",
         {"lock_attempts": S(INT), "lock_minutes": S(INT), "fail_notify": S(STR, enum=["off", "lock", "every"]),
          "fail_notify_minutes": S(INT), "trust_proxy": S(BOOL), "geoip_auto": S(BOOL),
          "geoip_days": S(INT, enum=[1, 7, 14, 30, 60, 90]), "geoip_mode": S(STR, enum=["interval", "schedule"]),
          "geoip_time": S(STR, "HH:MM"), "geoip_dow": S(STR, "mon,tue,wed,thu,fri,sat,sun (kommagetrennt)"), "public_url": S(STR),
-         "require_2fa_mode": S(STR, enum=["off", "new", "all"])})
+         "require_2fa_mode": S(STR, enum=["off", "new", "all"]), "pw_min_len": S(INT), "pw_min_upper": S(INT),
+         "pw_min_lower": S(INT), "pw_min_digit": S(INT), "pw_min_special": S(INT)})
 def a_update_security(a):
     _check_keys(a, SEC_KEYS)
     s = core.load_settings()
@@ -1214,7 +1217,7 @@ def a_get_user(a):
 
 
 USER_KEYS = ("name", "password", "role", "disabled", "lock_from", "lock_until", "unlock", "reset_2fa", "reset_passkeys", "require_2fa", "groups", "sidebar")
-USER_PROPS = {"password": S(STR, "mindestens 8 Zeichen"), "role": S(STR, "Rollen-ID, siehe list_roles"), "disabled": S(BOOL),
+USER_PROPS = {"password": S(STR, "nach der Kennwortrichtlinie (get_settings → security, pw_min_*)"), "role": S(STR, "Rollen-ID, siehe list_roles"), "disabled": S(BOOL),
               "lock_from": S(STR, "JJJJ-MM-TTTHH:MM, leer = keine"), "lock_until": S(STR, "JJJJ-MM-TTTHH:MM, leer = keine"),
               "unlock": S(BOOL, "automatische Sperre aufheben"), "reset_2fa": S(BOOL, "2FA zurücksetzen"),
               "require_2fa": S(BOOL, "2FA erzwingen: der Benutzer muss nach der Anmeldung zuerst 2FA einrichten und kann sie nicht selbst ausschalten. "
@@ -2886,9 +2889,19 @@ def _env(eid):
 @action("list_environments", "GET", "/environments", "envs.view", "Umgebungen",
         "Umgebungen: weitere MirrorSync-Instanzen (Docker oder Windows), die diese Instanz als Zentrale bedient. Je Umgebung "
         "online (erreichbar), refused (Key abgelehnt), version, last_ok, last_error, pending (ausstehende Änderungen), failed "
-        "und cached_pages (offline verfügbare Seiten).", ro=True)
+        "und cached_pages (offline verfügbare Seiten). default = Standard-Umgebung nach der Anmeldung (leer = diese Instanz).", ro=True)
 def a_list_envs(a):
-    return {"environments": core.envs.all_views(), "central_name": core.envs.central_name()}
+    return {"environments": core.envs.all_views(), "central_name": core.envs.central_name(), "default": core.envs.default_id()}
+
+
+@action("set_default_environment", "PUT", "/environments/default", "envs.manage", "Umgebungen",
+        "Standard-Umgebung festlegen, die nach jeder Anmeldung gewählt ist: env_id (leer = diese Instanz).",
+        {"env_id": S(STR, "ID der Umgebung, leer = diese Instanz")}, ["env_id"])
+def a_default_env(a):
+    eid = a.get("env_id") or ""
+    if eid:
+        _env(eid)
+    return ok(gui("POST", "/settings/environments", form={"action": "default_env", "default": eid}), default=core.envs.default_id())
 
 
 @action("get_environment", "GET", "/environments/{env_id}", "envs.view", "Umgebungen",

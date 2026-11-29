@@ -3,6 +3,21 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.2 – 2026-11-29
+**New**
+- **Password policy** (Settings → Sign-in and security): minimum length (8 to 128 characters) and minimum number of
+  **uppercase letters**, **lowercase letters**, **digits** and **special characters**. Applies when creating users, during
+  initial setup and on every password change, also via the API; existing passwords stay valid. Every password field shows
+  what is required, and an error message names exactly what is missing.
+- **Default environment** (Environments): an environment (or this instance) is opened right after every sign-in, marked
+  **★ Default** in the list.
+- API and MCP: `update_security_settings` with `pw_min_len`, `pw_min_upper`, `pw_min_lower`, `pw_min_digit`,
+  `pw_min_special`; `set_default_environment`, `list_environments` returns `default`. Help and all languages updated.
+
+**Fixed**
+- In an environment, the “New in MirrorSync” window opened again on every click in the menu. When an instance is
+  operated through the central instance, it no longer appears (the central instance shows its own once).
+
 ## 1.60.1 – 2026-11-29
 **Fixed (Windows)**
 - **Restart** (tray icon and web interface) failed in both Windows variants with the message “The file "\\" could not
