@@ -3,6 +3,26 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.3 – 2026-11-29
+**New: control MirrorSync from Home Assistant (MQTT)**
+- **Update entity** in Home Assistant with installed and latest version, release link and summary, a **Check for updates**
+  button and **Install** (Docker with the Docker socket mounted, Windows via the matching release package). Home Assistant
+  shows "installing" while the update runs.
+- **Per job** new buttons **Verify**, **Restore test**, **Retry failed targets** (with several targets), **Approve deletion
+  warning** and **Dismiss**, plus a **Paused** switch (pause/resume).
+- **Job groups**: start, dry run and stop, "running" sensor with current job and progress.
+- **System**: **Restart** and **Run backup now** buttons, a **Bandwidth limit** switch (off = all limits suspended for the
+  time being, from the next run) and, as before, **Maintenance mode**.
+- **New sensors**: speed (MB/s), time remaining, errors of the last run, free space at the target (GB and %, measured in
+  the background, interval adjustable), problem (health check) per job and overall, open deletion warnings, version,
+  queue, and **online** plus version per environment.
+- **Allow command areas individually** (Settings → MQTT): jobs, deletion warnings, updates, system. Buttons that are not
+  allowed disappear from Home Assistant. Every command is in the audit log as "MQTT", the last one is shown on the page.
+- Settings → Network: **Suspend limit for now**.
+- API and MCP: `get_mqtt` returns `commands` and `last_command`, `update_mqtt` accepts `cmd_jobs`, `cmd_approve`,
+  `cmd_update`, `cmd_system`, `space` and `space_interval`; `get_bandwidth`/`set_bandwidth` with `off`. Help and all
+  languages updated.
+
 ## 1.60.2 – 2026-11-29
 **New**
 - **Password policy** (Settings → Sign-in and security): minimum length (8 to 128 characters) and minimum number of

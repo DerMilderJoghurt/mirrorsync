@@ -59,7 +59,8 @@ def check():
         if not parse(tag):
             raise ValueError(f"unbekannte Versionsangabe {tag!r}")
         st.update(latest=tag.lstrip("v"), url=str(data.get("html_url") or f"https://github.com/{REPO}/releases"),
-                  published=str(data.get("published_at") or "")[:10], error="")
+                  published=str(data.get("published_at") or "")[:10], error="",
+                  notes=re.sub(r"\s+", " ", re.sub(r"[#*`>]", "", str(data.get("body") or ""))).strip()[:250])
     except Exception as e:  # noqa: BLE001 - Netzwerk, JSON, HTTP: alles nur melden
         st["error"] = str(e)[:300]
     if _db:
@@ -87,5 +88,5 @@ def status(enabled=True, interval_minutes=None):
     return {"enabled": bool(enabled), "current": _version, "latest": latest,
             "update_available": bool(enabled) and newer(latest, _version),
             "url": st.get("url") or f"https://github.com/{REPO}/releases", "published": st.get("published") or "",
-            "checked": st.get("checked") or "", "error": st.get("error") or "", "repo": REPO,
+            "checked": st.get("checked") or "", "error": st.get("error") or "", "repo": REPO, "notes": st.get("notes") or "",
             "interval_minutes": minutes(interval_minutes) if interval_minutes is not None else INTERVAL // 60}

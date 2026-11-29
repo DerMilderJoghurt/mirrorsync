@@ -2685,6 +2685,44 @@ def pause_text(job):
     return "pausiert bis " + _dt(until) if until else "pausiert"
 
 
+def set_job_paused(job_id, on, by="", hours=0, until=""):
+    """Aufgabe pausieren (dauerhaft, fuer hours Stunden oder bis until) oder fortsetzen. Fuer MQTT und andere Aufrufer ohne Formular."""
+    with _lock:
+        jobs = load_jobs()
+        job = jobs.get(job_id)
+        if not job:
+            return False
+        if not on:
+            job.update(paused=False, paused_until="", paused_by="")
+        else:
+            if hours and int(hours) > 0:
+                until = (datetime.datetime.now() + datetime.timedelta(hours=int(hours))).strftime("%Y-%m-%dT%H:%M")
+            if until and until <= datetime.datetime.now().strftime("%Y-%m-%dT%H:%M"):
+                until = ""
+            job.update(paused=True, paused_until=until or "", paused_by=by)
+        save_jobs(jobs)
+    schedule_all()
+    _mqtt_push()
+    return True
+
+
+def set_bw_off(off, by="MQTT"):
+    """Bandbreiten-Limit voruebergehend aussetzen (off=True) oder wieder einschalten. Gilt ab dem naechsten Lauf."""
+    s = load_settings()
+    s["bw_off"] = bool(off)
+    save_settings(s)
+    _mqtt_push()
+    return s["bw_off"]
+
+
+def check_update_now():
+    """Jetzt bei GitHub nach einer neuen Version fragen (wie „Jetzt prüfen“), ggf. einmal benachrichtigen."""
+    st = update.check()
+    if not st.get("error") and update.newer(st.get("latest"), VERSION):
+        threading.Thread(target=notify_update, args=(st,), daemon=True).start()
+    return st
+
+
 def resume_expired():
     """Abgelaufene Pausen aufheben (vom Planer jede Minute und beim Start aufgerufen)."""
     changed = []
@@ -6446,6 +6484,13 @@ def save_mqtt_form(s, f):
              mqtt_tls_insecure="mqtt_tls_insecure" in f, mqtt_user=(f.get("mqtt_user") or "").strip(), mqtt_topic=topic,
              mqtt_discovery="mqtt_discovery" in f, mqtt_discovery_prefix=prefix, mqtt_interval=str(int(iv)),
              mqtt_commands="mqtt_commands" in f)
+    if "mqtt_cmd_field" in f:   # Befehlsbereiche und Speicher-Messung (seit 1.60.3)
+        sp = (f.get("mqtt_space_interval") or "60").strip()
+        if not sp.isdigit() or not 10 <= int(sp) <= 1440:
+            return "Freier Speicher: alle 10 bis 1440 Minuten."
+        s.update(mqtt_cmd_jobs="mqtt_cmd_jobs" in f, mqtt_cmd_approve="mqtt_cmd_approve" in f,
+                 mqtt_cmd_update="mqtt_cmd_update" in f, mqtt_cmd_system="mqtt_cmd_system" in f,
+                 mqtt_space="mqtt_space" in f, mqtt_space_interval=str(int(sp)))
     if f.get("mqtt_password"):
         s["mqtt_password"] = f.get("mqtt_password")
     elif "mqtt_password_clear" in f:
@@ -6645,7 +6690,10 @@ def _general_page(gpage):
             s["bw"] = cfg
             if request.form.get("bw_unit") in bwlimit.UNITS:
                 s["bw_unit"] = request.form["bw_unit"]
+            if request.form.get("bw_off_field"):
+                s["bw_off"] = "bw_off" in request.form
             save_settings(s)
+            _mqtt_push()
             msg = "Bandbreite gespeichert. Gilt ab dem nächsten Lauf."
     elif request.method == "POST":
         vals = {}

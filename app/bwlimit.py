@@ -141,7 +141,7 @@ def describe(cfg, unit="MB/s"):
 def for_job(settings, job):
     """Effektive Konfiguration fuer eine Aufgabe."""
     mode = job.get("bw_mode", "global")
-    if mode == "off":
+    if mode == "off" or (settings or {}).get("bw_off"):   # bw_off: Limit voruebergehend ausgesetzt (z. B. per MQTT)
         return dict(EMPTY)
     if mode == "custom":
         return job.get("bw") or dict(EMPTY)

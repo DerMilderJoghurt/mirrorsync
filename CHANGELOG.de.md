@@ -3,6 +3,26 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.3 – 2026-11-29
+**Neu: MirrorSync aus Home Assistant steuern (MQTT)**
+- **Update-Entität** in Home Assistant mit installierter und neuester Version, Link und Kurztext zum Release, Knopf
+  **Nach Updates suchen** und **Installieren** (Docker mit eingebundenem Docker-Socket, Windows über das Release-Paket
+  passend zur Variante). Während des Updates zeigt Home Assistant „wird installiert“.
+- **Je Aufgabe** neue Knöpfe **Prüflauf**, **Wiederherstellungs-Test**, **Fehlgeschlagene Ziele neu starten** (bei mehreren
+  Zielen), **Löschwarnung freigeben** und **verwerfen**, dazu ein Schalter **Pausiert** (Pausieren/Fortsetzen).
+- **Aufgaben-Gruppen**: Starten, Testlauf und Stopp, Sensor „läuft“ mit aktueller Aufgabe und Fortschritt.
+- **System**: Knöpfe **Neu starten** und **Sicherung jetzt ausführen**, Schalter **Bandbreiten-Limit** (aus = alle Limits
+  vorübergehend ausgesetzt, ab dem nächsten Lauf) und wie bisher **Wartungsmodus**.
+- **Neue Sensoren**: Tempo (MB/s), Restzeit, Fehler des letzten Laufs, freier Speicher am Ziel (GB und %, im Hintergrund
+  gemessen, Abstand einstellbar), Problem (Health-Check) je Aufgabe und gesamt, offene Löschwarnungen, Version,
+  Warteschlange, je Umgebung **online** und Version.
+- **Befehlsbereiche einzeln freigeben** (Einstellungen → MQTT): Aufgaben, Löschwarnungen, Updates, System. Nicht erlaubte
+  Knöpfe verschwinden aus Home Assistant. Jeder Befehl steht im Audit-Log unter „MQTT“, der letzte Befehl auf der Seite.
+- Einstellungen → Netzwerk: **Limit vorübergehend aussetzen**.
+- API und MCP: `get_mqtt` liefert `commands` und `last_command`, `update_mqtt` kennt `cmd_jobs`, `cmd_approve`,
+  `cmd_update`, `cmd_system`, `space` und `space_interval`; `get_bandwidth`/`set_bandwidth` mit `off`. Hilfe und alle
+  Sprachen ergänzt.
+
 ## 1.60.2 – 2026-11-29
 **Neu**
 - **Kennwortrichtlinie** (Einstellungen → Anmeldung und Sicherheit): Mindestlänge (8 bis 128 Zeichen) und Mindestanzahl

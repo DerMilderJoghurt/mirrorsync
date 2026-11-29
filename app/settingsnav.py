@@ -62,7 +62,7 @@ INDEX = [
     ("Discord-Bot", "bot", "discord", "Bot Slash-Befehl Interactions starten abfragen"),
     ("Automatische Sicherung nach jeder Änderung", "backup", "auto", "sofort Änderung Backup Speicherort Ziel rclone hochladen"),
     ("Wartungsmodus", "maintenance", "maint", "Pause alle Zeitpläne anhalten Wartung automatisch beenden"),
-    ("MQTT für Home Assistant", "mqtt", "mqtt", "Broker Mosquitto Discovery Sensor Status Fortschritt"),
+    ("MQTT für Home Assistant", "mqtt", "mqtt", "Broker Mosquitto Discovery Sensor Status Fortschritt Befehle Steuerung Update Neustart Pausieren Bandbreite"),
     ("Nach Updates suchen", "updates", "update", "neue Version prüfen Intervall GitHub Benachrichtigung"),
     ("Beim Programmstart: erst Updates, dann Aufgaben", "updates", "startup", "Start Update installieren prüfen Aufgaben warten Neustart"),
     ("Umgebungen (weitere MirrorSync-Instanzen)", "environments", "envs", "Zentrale Instanz Docker Windows exe verwalten offline ausstehend synchronisieren"),

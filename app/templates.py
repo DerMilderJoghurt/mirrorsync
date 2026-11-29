@@ -3111,14 +3111,28 @@ scope();
 <div style="flex:0 0 220px"><label for="mqtt_interval">Fortschritt alle … Sekunden</label><input type="text" inputmode="numeric" name="mqtt_interval" id="mqtt_interval" value="{{ s.mqtt_interval or '10' }}"></div></div>
 <label class="check"><input type="checkbox" name="mqtt_discovery" {{ "checked" if s.mqtt_discovery is not false }}> Home Assistant MQTT-Discovery (Geräte und Sensoren automatisch anlegen)</label>
 <div class="row" style="margin-left:26px"><div style="flex:0 0 260px"><label for="mqtt_discovery_prefix">Discovery-Präfix</label><input type="text" name="mqtt_discovery_prefix" id="mqtt_discovery_prefix" value="{{ s.mqtt_discovery_prefix or 'homeassistant' }}"></div></div>
-<label class="check"><input type="checkbox" name="mqtt_commands" {{ "checked" if s.mqtt_commands }}> Befehle über MQTT erlauben: Knöpfe „Starten“, „Testlauf“, „Stopp“ je Aufgabe und Schalter „Wartungsmodus“</label>
-<div class="hint">Achtung: Wer auf dem Broker schreiben darf, kann dann Aufgaben starten und stoppen. Jeder Befehl steht im Audit-Log unter „MQTT“.</div>
+<label class="check"><input type="checkbox" name="mqtt_commands" {{ "checked" if s.mqtt_commands }}> Befehle über MQTT erlauben (Steuerung aus Home Assistant)</label>
+<input type="hidden" name="mqtt_cmd_field" value="1">
+<div style="margin-left:26px">
+<label class="check"><input type="checkbox" name="mqtt_cmd_jobs" {{ "checked" if s.mqtt_cmd_jobs is not false }}> Aufgaben: Starten, Testlauf, Prüflauf, Wiederherstellungs-Test, fehlgeschlagene Ziele neu starten, Stopp, Pausieren; Aufgaben-Gruppen starten und stoppen</label>
+<label class="check"><input type="checkbox" name="mqtt_cmd_approve" {{ "checked" if s.mqtt_cmd_approve is not false }}> Löschwarnungen freigeben oder verwerfen</label>
+<label class="check"><input type="checkbox" name="mqtt_cmd_update" {{ "checked" if s.mqtt_cmd_update is not false }}> Updates: nach Updates suchen und installieren</label>
+<label class="check"><input type="checkbox" name="mqtt_cmd_system" {{ "checked" if s.mqtt_cmd_system is not false }}> System: Neustart, Sicherung jetzt ausführen, Wartungsmodus, Bandbreiten-Limit umschalten</label></div>
+<div class="hint">Achtung: Wer auf dem Broker schreiben darf, kann die erlaubten Befehle auslösen. Jeder Befehl steht im Audit-Log unter „MQTT“.{% if mq.last_command %} Zuletzt: {{ mq.last_command }}{% endif %}</div>
+<label class="check"><input type="checkbox" name="mqtt_space" {{ "checked" if s.mqtt_space is not false }}> Freien Speicher am Ziel melden</label>
+<div class="row" style="margin-left:26px"><div style="flex:0 0 260px"><label for="mqtt_space_interval">Messen alle … Minuten</label><input type="text" inputmode="numeric" name="mqtt_space_interval" id="mqtt_space_interval" value="{{ s.mqtt_space_interval or '60' }}"></div></div>
 <details style="margin-top:10px"><summary>Themen und Beispiele</summary>
 <table class="chg" style="margin-top:6px"><tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/status</code></td><td><small>online / offline</small></td></tr>
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/state</code></td><td><small>JSON: laufende, wartende und fehlgeschlagene Aufgaben, Wartungsmodus</small></td></tr>
 <tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/job/&lt;id&gt;/state</code></td><td><small>JSON: status, progress (%), stats, last_run, last_status, next_run, last_copied, last_bytes …</small></td></tr>
-<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/job/&lt;id&gt;/set</code></td><td><small>run, dry, verify oder stop (nur mit Befehlen)</small></td></tr>
-<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/maintenance/set</code></td><td><small>ON oder OFF (nur mit Befehlen)</small></td></tr></table></details>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/update/state</code></td><td><small>JSON: installierte und neueste Version (Update-Entität)</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/group/&lt;id&gt;/state</code> · <code>/env/&lt;id&gt;/state</code></td><td><small>JSON: Aufgaben-Gruppen und Umgebungen (online, Version)</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/job/&lt;id&gt;/set</code></td><td><small>run, dry, verify, restore, retry, stop, pause, resume, approve oder dismiss (nur mit Befehlen)</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/job/&lt;id&gt;/pause/set</code></td><td><small>ON oder OFF</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/group/&lt;id&gt;/set</code></td><td><small>run, dry oder stop</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/update/set</code></td><td><small>check oder install</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/system/set</code></td><td><small>restart oder backup</small></td></tr>
+<tr><td><code>{{ s.mqtt_topic or 'mirrorsync' }}/maintenance/set</code> · <code>/bandwidth/set</code></td><td><small>ON oder OFF (nur mit Befehlen)</small></td></tr></table></details>
 <p><button class="btn pri">Speichern</button> <button class="btn" name="mqtt_test" value="1">Verbindung testen</button></p></form>
 {% endif %}
 {% if gpage == "updates" %}{% set su = selfupd or {} %}{% set sst = su.state or {} %}
@@ -3278,6 +3292,7 @@ Die Abfrage erfolgt lokal im Container, es werden keine Adressen an fremde Diens
 <form method="post"><input type="hidden" name="section" value="bw"><div class="card"><h2 id="bw">Bandbreite (Standard)</h2>{% set bw_unit_select = true %}
 <p class="mut" style="margin-top:-4px">Gilt für alle Aufgaben mit „Standard verwenden“. Jede Aufgabe kann eigene Grenzen haben.<br>Aktuell: <b>{{ bw_desc }}</b></p>
 {% include "bw_editor.html" %}
+<input type="hidden" name="bw_off_field" value="1"><label class="check" style="margin-top:12px"><input type="checkbox" name="bw_off" {{ "checked" if s.bw_off }}> Limit vorübergehend aussetzen (alle Aufgaben laufen ungebremst, auch per MQTT umschaltbar)</label>
 {% if bw_tt %}<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">rclone-Zeittabelle anzeigen</summary><pre style="margin-top:6px">--bwlimit "{{ bw_tt }}"</pre></details>{% endif %}
 <p style="margin-top:16px"><button class="btn pri">Bandbreite speichern</button></p></div></form>
 {% endif %}

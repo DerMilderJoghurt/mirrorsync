@@ -1095,15 +1095,20 @@ def a_get_bw(a):
     s = core.load_settings()
     cfg = s.get("bw") or core.bwlimit.EMPTY
     unit = s.get("bw_unit") or "MB/s"
-    return {"bw": cfg, "unit": unit, "description": _t(core.bwlimit.describe(cfg, unit))}
+    return {"bw": cfg, "unit": unit, "description": _t(core.bwlimit.describe(cfg, unit)), "off": bool(s.get("bw_off"))}
 
 
 @action("set_bandwidth", "PUT", "/settings/bandwidth", "system.settings", "Einstellungen",
         "Standard-Bandbreite setzen (gilt ab dem nächsten Lauf). Werte in bw sind in der Einheit input_unit "
-        "(Standard MB/s, oder Mbit/s, wird umgerechnet). unit ändert die Anzeige-Einheit der GUI. Fehlt bw, bleiben die Grenzen.",
-        {"bw": {"type": "object"}, "input_unit": S(STR, enum=["MB/s", "Mbit/s"]), "unit": S(STR, enum=["MB/s", "Mbit/s"])})
+        "(Standard MB/s, oder Mbit/s, wird umgerechnet). unit ändert die Anzeige-Einheit der GUI. Fehlt bw, bleiben die Grenzen. "
+        "off=true setzt alle Limits vorübergehend aus (auch eigene Limits der Aufgaben), off=false schaltet sie wieder ein.",
+        {"bw": {"type": "object"}, "input_unit": S(STR, enum=["MB/s", "Mbit/s"]), "unit": S(STR, enum=["MB/s", "Mbit/s"]), "off": S(BOOL)})
 def a_set_bw(a):
-    _check_keys(a, ("bw", "input_unit", "unit"))
+    _check_keys(a, ("bw", "input_unit", "unit", "off"))
+    if "off" in a and "bw" not in a and "unit" not in a:
+        core.set_bw_off(_bool(a["off"]))
+        core.audit_add("settings", "Bandbreiten-Limit " + ("ausgesetzt" if _bool(a["off"]) else "eingeschaltet"), "Bandbreite", detail="über API")
+        return dict(a_get_bw({}), ok=True)
     s = core.load_settings()
     units = core.bwlimit.UNITS
     for k in ("unit", "input_unit"):
@@ -1117,9 +1122,13 @@ def a_set_bw(a):
     if "bw" in a and a.get("input_unit") == "Mbit/s":
         cfg = core.bwlimit.convert(cfg, 1 / 8)
     form = {"section": "bw", "bw_json": json.dumps(cfg), "bw_unit": a.get("unit") or s.get("bw_unit") or "MB/s"}
+    if "off" in a:
+        form["bw_off_field"] = "1"
+        if _bool(a["off"]):
+            form["bw_off"] = "1"
     r = ok(gui("POST", "/settings/general", form=form))
     s = core.load_settings()
-    r.update(bw=s.get("bw"), unit=s.get("bw_unit") or "MB/s")
+    r.update(bw=s.get("bw"), unit=s.get("bw_unit") or "MB/s", off=bool(s.get("bw_off")))
     return r
 
 
@@ -2455,19 +2464,25 @@ def a_get_calendar(a):
 
 
 MQTT_KEYS = ("mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_tls", "mqtt_tls_insecure", "mqtt_user", "mqtt_topic",
-             "mqtt_discovery", "mqtt_discovery_prefix", "mqtt_interval", "mqtt_commands")
+             "mqtt_discovery", "mqtt_discovery_prefix", "mqtt_interval", "mqtt_commands", "mqtt_cmd_jobs", "mqtt_cmd_approve",
+             "mqtt_cmd_update", "mqtt_cmd_system", "mqtt_space", "mqtt_space_interval")
+MQTT_BOOLS = ("mqtt_enabled", "mqtt_tls", "mqtt_tls_insecure", "mqtt_discovery", "mqtt_commands", "mqtt_cmd_jobs", "mqtt_cmd_approve",
+              "mqtt_cmd_update", "mqtt_cmd_system", "mqtt_space")
 
 
 def _mqtt_view(s=None):
     c = core.mqttbridge.settings(s)
     return {"settings": dict({k.replace("mqtt_", "", 1): c.get(k) for k in MQTT_KEYS}, password_set=bool(c.get("mqtt_password"))),
-            "status": core.mqttbridge.status()}
+            "status": core.mqttbridge.status(), "commands": core.mqttbridge.commands_view(c)}
 
 
 @action("get_mqtt", "GET", "/settings/mqtt", "system.settings", "Einstellungen",
         "MQTT für Home Assistant: Einstellungen (ohne Passwort, password_set) und Verbindungsstatus (connected, since, messages, "
-        "error). Themen: <topic>/status, <topic>/state, <topic>/job/<id>/state, Befehle auf <topic>/job/<id>/set "
-        "(run, dry, verify, stop) und <topic>/maintenance/set (ON, OFF).", ro=True)
+        "error, last_command) und commands (gerade mögliche Befehle mit Thema und Werten). Themen: <topic>/status, <topic>/state, "
+        "<topic>/update/state, <topic>/job/<id>/state, <topic>/group/<id>/state, <topic>/env/<id>/state. Befehle (nur mit commands "
+        "und erlaubtem Bereich): <topic>/job/<id>/set (run, dry, verify, restore, retry, stop, pause, resume, approve, dismiss), "
+        "<topic>/job/<id>/pause/set (ON, OFF), <topic>/group/<id>/set (run, dry, stop), <topic>/update/set (check, install), "
+        "<topic>/system/set (restart, backup), <topic>/maintenance/set und <topic>/bandwidth/set (ON, OFF).", ro=True)
 def a_get_mqtt(a):
     need("system.settings")
     return _mqtt_view()
@@ -2476,19 +2491,23 @@ def a_get_mqtt(a):
 @action("update_mqtt", "PATCH", "/settings/mqtt", "system.settings", "Einstellungen",
         "MQTT-Einstellungen ändern (nur angegebene Felder): enabled, host, port, tls, tls_insecure, user, password (nur "
         "setzen; leerer Text löscht es), topic, discovery (Home Assistant MQTT-Discovery), discovery_prefix, interval "
-        "(Sekunden zwischen Fortschritts-Meldungen), commands (Befehle über MQTT erlauben).",
+        "(Sekunden zwischen Fortschritts-Meldungen), commands (Befehle über MQTT erlauben) und die Befehlsbereiche cmd_jobs "
+        "(Aufgaben und Gruppen steuern), cmd_approve (Löschwarnungen), cmd_update (Updates suchen/installieren), cmd_system "
+        "(Neustart, Sicherung, Wartungsmodus, Bandbreiten-Limit); space (freien Speicher am Ziel melden), space_interval (Minuten, 10 bis 1440).",
         {"enabled": S(BOOL), "host": S(STR), "port": S(INT), "tls": S(BOOL), "tls_insecure": S(BOOL), "user": S(STR),
-         "password": S(STR), "topic": S(STR), "discovery": S(BOOL), "discovery_prefix": S(STR), "interval": S(INT), "commands": S(BOOL)})
+         "password": S(STR), "topic": S(STR), "discovery": S(BOOL), "discovery_prefix": S(STR), "interval": S(INT), "commands": S(BOOL),
+         "cmd_jobs": S(BOOL), "cmd_approve": S(BOOL), "cmd_update": S(BOOL), "cmd_system": S(BOOL), "space": S(BOOL),
+         "space_interval": S(INT)})
 def a_update_mqtt(a):
     need("system.settings")
     keys = [k.replace("mqtt_", "", 1) for k in MQTT_KEYS] + ["password"]
     _check_keys(a, tuple(keys) + ("job_id",))
     c = core.mqttbridge.settings()
-    form = {"section": "mqtt"}
+    form = {"section": "mqtt", "mqtt_cmd_field": "1"}
     for k in MQTT_KEYS:
         short = k.replace("mqtt_", "", 1)
         v = a.get(short, c.get(k))
-        if isinstance(c.get(k), bool) or k in ("mqtt_enabled", "mqtt_tls", "mqtt_tls_insecure", "mqtt_discovery", "mqtt_commands"):
+        if isinstance(c.get(k), bool) or k in MQTT_BOOLS:
             form[k] = _bool(v)
         else:
             form[k] = _numtxt(v) if v is not None else ""

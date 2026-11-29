@@ -449,7 +449,13 @@ SECTIONS = [
         ("MQTT für Home Assistant",
          "Einstellungen → MQTT: Broker, Port, Benutzer, Passwort und optional TLS. MirrorSync sendet Status und Fortschritt "
          "aller Aufgaben live, mit **MQTT-Discovery** erscheinen sie in Home Assistant automatisch als Gerät „MirrorSync“. "
-         "Mit **Befehle erlauben** kommen Knöpfe zum Starten, Testen und Stoppen und ein Schalter für den Wartungsmodus dazu. "
+         "Mit **Befehle erlauben** steuerst du MirrorSync aus Home Assistant. Die Bereiche schaltest du einzeln frei: **Aufgaben** "
+         "(Starten, Testlauf, Prüflauf, Wiederherstellungs-Test, fehlgeschlagene Ziele neu starten, Stopp, Schalter „Pausiert“, "
+         "Aufgaben-Gruppen starten und stoppen), **Löschwarnungen** (freigeben oder verwerfen), **Updates** (Update-Entität mit "
+         "installierter und neuester Version, „Nach Updates suchen“ und „Installieren“, unter Docker mit Docker-Socket, unter Windows "
+         "über das Release-Paket) und **System** (Neustart, Sicherung jetzt ausführen, Wartungsmodus, Bandbreiten-Limit umschalten). "
+         "Dazu kommen Sensoren für Fortschritt, Tempo, Restzeit, Fehler, freien Speicher am Ziel, Health-Check, Warteschlange, "
+         "offene Löschwarnungen und je Umgebung der Online-Status. Jeder Befehl steht im Audit-Log unter „MQTT“. "
          "**Verbindung testen** prüft die Angaben."),
     ]),
     ("access", "🌐", "Einstellungen: Zugriff", "/settings/access", [
@@ -660,7 +666,7 @@ SECTIONS = [
          "Benutzer sieht dieselben Aufgaben (beim Deinstallieren fragt MirrorSync, ob sie gelöscht werden sollen). Portabel: im Unterordner `data` neben "
          "MirrorSync.exe. Beim ersten Start übernehmen beide Varianten einmalig die Einstellungen einer früheren Testinstallation unter `%LOCALAPPDATA%\\MirrorSync` "
          "(Kopie, das Original bleibt). Lokale Ordner "
-         "gibst du als Laufwerkspfad an, z. B. `C:/Users/Name/Bilder`; beim Durchsuchen erscheinen die Laufwerke "
+         "gibst du als Laufwerkspfad an, z. B. `C:/Users/Max/Bilder`; beim Durchsuchen erscheinen die Laufwerke "
          "(Recht `local.paths`)."),
         ("Einstellungen → Windows",
          "**Mit Windows starten** (bei der Anmeldung, nur als Symbol), **Browser beim Öffnen**, **Im Netzwerk erreichbar** "
@@ -705,7 +711,9 @@ SECTIONS = [
         ("Home Assistant per MQTT",
          "Einfacher als REST: Einstellungen → MQTT einschalten, Broker (z. B. der Mosquitto-Broker in Home Assistant) und "
          "Zugang eintragen, MQTT-Discovery anlassen. Home Assistant legt das Gerät „MirrorSync“ mit Sensoren je Aufgabe an "
-         "(Status, Fortschritt, letzter Lauf, nächster Start, Problem). Ohne Discovery liest du die Themen selbst:",
+         "(Status, Fortschritt, Tempo, Restzeit, freier Speicher, letzter Lauf, nächster Start, Problem) und mit Befehlen Knöpfe, "
+         "Schalter und eine Update-Entität. Ohne Discovery liest du die Themen selbst oder sendest Befehle, z. B. "
+         "`mirrorsync/job/<ID>/set` mit `run` oder `mirrorsync/update/set` mit `install`:",
          "mqtt:\n  sensor:\n    - name: \"MirrorSync Fotos\"\n      state_topic: \"mirrorsync/job/<ID>/state\"\n"
          "      value_template: \"{{ value_json.status }}\"\n      json_attributes_topic: \"mirrorsync/job/<ID>/state\""),
     ]),
