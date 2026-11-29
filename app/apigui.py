@@ -8,6 +8,7 @@ sie koennen nur gesetzt werden (write-only)."""
 import base64
 import io
 import json
+import os
 import re
 
 from flask import Response, g, has_request_context, jsonify, request
@@ -1521,21 +1522,22 @@ def _key_view(kid, k):
             "last_ip": k.get("last_ip", ""), "uses": k.get("uses", 0), "revoked_by": k.get("revoked_by", ""),
             "revoked_at": k.get("revoked_at", ""), "groups": core.roles.groups_of(core.load_groups(), None, kid),
             "disabled": bool(k.get("disabled")), "lock_from": k.get("lock_from", ""), "lock_until": k.get("lock_until", ""),
-            "windows": k.get("windows") or [], "revealable": bool(k.get("enc")), "lang": k.get("lang") or "",
+            "windows": k.get("windows") or [], "revealable": bool(k.get("enc")), "lang": k.get("lang") or "", "central": bool(k.get("central")),
             "effective_lang": api.key_lang(k)}
 
 
-KEY_EDIT = ("name", "role", "expires", "ips", "disabled", "lock_from", "lock_until", "windows", "groups", "lang")
+KEY_EDIT = ("name", "role", "expires", "ips", "disabled", "lock_from", "lock_until", "windows", "groups", "lang", "central")
 LANG_PROP = S(STR, "Sprache der API-Antworten: de, en, es, it, fr; leer = wie der Benutzer, dem der Key gehört (ohne Benutzer Englisch)")
 
 
 @action("update_api_key", "PATCH", "/api-keys/{key_id}", "system.api", "API-Keys",
         "API-Key ändern (nur angegebene Felder): Name, Rolle, Ablauf, IPs, deaktivieren/aktivieren (disabled), "
         "Pause von–bis (lock_from/lock_until JJJJ-MM-TTTHH:MM), wöchentliche Zeitfenster windows=[{days:[0-6], start, end}] "
-        "(leer = immer), groups (Gruppen-IDs, braucht groups.manage), lang (Sprache der Antworten). Den Key selbst anzeigen geht nur in der Web-GUI.",
+        "(leer = immer), groups (Gruppen-IDs, braucht groups.manage), lang (Sprache der Antworten), central (eine Zentrale darf mit diesem Key "
+        "die Weboberfläche bedienen, für Umgebungen). Den Key selbst anzeigen geht nur in der Web-GUI.",
         {"key_id": S(STR), "name": S(STR), "role": S(STR), "expires": S(STR, "JJJJ-MM-TT, leer = unbegrenzt"), "ips": STRS,
          "disabled": S(BOOL), "lock_from": S(STR), "lock_until": S(STR),
-         "windows": {"type": "array", "items": {"type": "object"}}, "groups": STRS, "lang": LANG_PROP}, ["key_id"])
+         "windows": {"type": "array", "items": {"type": "object"}}, "groups": STRS, "lang": LANG_PROP, "central": S(BOOL)}, ["key_id"])
 def a_update_key(a):
     kid = a.pop("key_id")
     _check_keys(a, KEY_EDIT)
@@ -1550,7 +1552,8 @@ def a_update_key(a):
         raise ApiError(400, core.i18n.t("{0} muss eine Liste sein.", "windows"))
     form = {"name": v.get("name") or "", "role": v.get("role") or "", "expires": v.get("expires") or "",
             "ips": ", ".join(ips) if isinstance(ips, list) else str(ips), "active": "0" if _bool(v.get("disabled")) else "1",
-            "lock": bool(lf or lu), "lock_from": lf, "lock_until": lu, "win_on": bool(wins), "lang": v.get("lang") or ""}
+            "lock": bool(lf or lu), "lock_from": lf, "lock_until": lu, "win_on": bool(wins), "lang": v.get("lang") or "",
+            "central": _bool(v.get("central") or False)}
     if form["lang"] and not core.i18n.valid(form["lang"]):
         raise ApiError(400, core.i18n.t("Unbekannte Sprache: {0}", form["lang"]))
     for i, w in enumerate(wins[:10]):
@@ -1577,13 +1580,14 @@ def a_keys(a):
 
 @action("create_api_key", "POST", "/api-keys", "system.api", "API-Keys",
         "API-Key erstellen. Der Schlüssel (token) steht nur in dieser Antwort.",
-        {"name": S(STR), "role": S(STR), "expires": S(STR, "JJJJ-MM-TT, leer = unbegrenzt"), "ips": STRS, "lang": LANG_PROP}, ["name", "role"])
+        {"name": S(STR), "role": S(STR), "expires": S(STR, "JJJJ-MM-TT, leer = unbegrenzt"), "ips": STRS, "lang": LANG_PROP,
+         "central": S(BOOL, "Zentrale darf mit diesem Key die Weboberfläche bedienen (Umgebungen)")}, ["name", "role"])
 def a_create_key(a):
-    _check_keys(a, ("name", "role", "expires", "ips", "lang"))
+    _check_keys(a, ("name", "role", "expires", "ips", "lang", "central"))
     if a.get("lang") and not core.i18n.valid(a["lang"]):
         raise ApiError(400, core.i18n.t("Unbekannte Sprache: {0}", a["lang"]))
     r = gui("POST", "/settings/api", form={"name": a.get("name", ""), "role": a.get("role", ""), "expires": a.get("expires", ""),
-                                           "lang": a.get("lang") or "",
+                                           "lang": a.get("lang") or "", "central": _bool(a.get("central", False)),
                                            "ips": ", ".join(a.get("ips") or []) if isinstance(a.get("ips"), list) else (a.get("ips") or "")})
     done(r)
     new = r["out"].get("new")
@@ -1814,6 +1818,8 @@ def _flask_path(p):
 def _openapi_paths():
     paths = {}
     for x in ACTIONS:
+        if x["tool"] in ("get_windows_settings", "update_windows_settings") and not core.WINDOWS:
+            continue
         params, body_props = [], {}
         path_names = re.findall(r"\{(\w+)\}", x["path"])
         for n in path_names:
@@ -2537,6 +2543,8 @@ def register(app, core_module):
         return view
 
     for x in ACTIONS:
+        if x["tool"] in ("get_windows_settings", "update_windows_settings") and not core.WINDOWS:
+            continue   # nur in der Windows-Version (seit 1.60.0)
         app.add_url_rule(R + _flask_path(x["path"]), "apix_" + x["tool"], make_view(x), methods=[x["method"]])
         props = dict(x["props"])
         api.TOOLS.append((x["tool"], x["summary"], x["perm"], _schema(props, x["required"]),
@@ -2859,3 +2867,169 @@ def a_update_bot(a):
     r = gui("POST", "/settings/bot", form=form)
     msg = done(r)
     return dict(a_get_bot({}), ok=True, message=msg)
+
+
+# ================================================================= Umgebungen, Programmstart, Windows (seit 1.60.0)
+ENV_ID = {"env_id": S(STR, "ID der Umgebung (siehe list_environments)")}
+ENV_PROPS = {"name": S(STR), "url": S(STR, "Adresse der anderen Instanz, z. B. http://192.168.1.20:8080"),
+             "token": S(STR, "API-Key der anderen Instanz (msk_…), dort mit der Option central"),
+             "verify_tls": S(BOOL, "TLS-Zertifikat prüfen (Standard an)")}
+
+
+def _env(eid):
+    env = core.envs.get(eid)
+    if not env:
+        raise ApiError(404, _t("Nicht gefunden."))
+    return env
+
+
+@action("list_environments", "GET", "/environments", "envs.view", "Umgebungen",
+        "Umgebungen: weitere MirrorSync-Instanzen (Docker oder Windows), die diese Instanz als Zentrale bedient. Je Umgebung "
+        "online (erreichbar), refused (Key abgelehnt), version, last_ok, last_error, pending (ausstehende Änderungen), failed "
+        "und cached_pages (offline verfügbare Seiten).", ro=True)
+def a_list_envs(a):
+    return {"environments": core.envs.all_views(), "central_name": core.envs.central_name()}
+
+
+@action("get_environment", "GET", "/environments/{env_id}", "envs.view", "Umgebungen",
+        "Eine Umgebung mit der Liste ihrer Änderungen (queue: ausstehend, fehlgeschlagen mit Meldung, zuletzt übertragen).",
+        ENV_ID, ["env_id"], ro=True)
+def a_get_env(a):
+    return core.envs.view(a["env_id"], _env(a["env_id"]), with_queue=True)
+
+
+def _env_form(a, action, eid=None, cur=None):
+    form = {"action": action, "name": a.get("name", (cur or {}).get("name", "")), "url": a.get("url", (cur or {}).get("url", "")),
+            "token": a.get("token") or ""}
+    if _bool(a["verify_tls"]) if "verify_tls" in a else (cur or {}).get("verify", True):
+        form["verify"] = "on"
+    if eid:
+        form["env"] = eid
+    return form
+
+
+@action("create_environment", "POST", "/environments", "envs.manage", "Umgebungen",
+        "Umgebung hinzufügen und gleich verbinden. Pflicht: name, url, token (API-Key der anderen Instanz mit der Option "
+        "„Zentrale darf die Weboberfläche bedienen“).", ENV_PROPS, ["name", "url", "token"])
+def a_create_env(a):
+    _check_keys(a, ENV_PROPS)
+    before = set(core.envs.load())
+    msg = done(gui("POST", "/settings/environments", form=_env_form(a, "add")))
+    new = [k for k in core.envs.load() if k not in before]
+    if not new:
+        raise ApiError(400, msg or _t("Fehler"))
+    return {"ok": True, "message": msg, "environment": core.envs.view(new[0], core.envs.get(new[0]))}
+
+
+@action("update_environment", "PATCH", "/environments/{env_id}", "envs.manage", "Umgebungen",
+        "Umgebung ändern (name, url, token, verify_tls); nicht angegebene Felder bleiben, leerer token behält den bisherigen.",
+        dict(ENV_ID, **ENV_PROPS), ["env_id"])
+def a_update_env(a):
+    eid = a.pop("env_id")
+    _check_keys(a, ENV_PROPS)
+    cur = _env(eid)
+    msg = done(gui("POST", "/settings/environments", form=_env_form(a, "edit", eid, cur)))
+    return {"ok": True, "message": msg, "environment": core.envs.view(eid, core.envs.get(eid))}
+
+
+@action("delete_environment", "DELETE", "/environments/{env_id}", "envs.manage", "Umgebungen",
+        "Umgebung entfernen (ausstehende Änderungen und offline gespeicherte Seiten werden gelöscht, in der Umgebung selbst "
+        "ändert sich nichts).", ENV_ID, ["env_id"])
+def a_delete_env(a):
+    _env(a["env_id"])
+    return ok(gui("POST", "/settings/environments", form={"action": "delete", "env": a["env_id"]}), deleted=a["env_id"])
+
+
+@action("sync_environment", "POST", "/environments/{env_id}/sync", "envs.manage", "Umgebungen",
+        "Verbindung zur Umgebung prüfen und ausstehende Änderungen jetzt übertragen. Liefert sent, failed, pending.",
+        ENV_ID, ["env_id"])
+def a_sync_env(a):
+    _env(a["env_id"])
+    return core.envs.sync(a["env_id"])
+
+
+@action("discard_environment_changes", "POST", "/environments/{env_id}/discard", "envs.manage", "Umgebungen",
+        "Ausstehende oder fehlgeschlagene Änderungen verwerfen: item_id (eine), only_failed=true (alle fehlgeschlagenen), "
+        "ohne Angabe alle.", dict(ENV_ID, item_id=S(STR), only_failed=S(BOOL)), ["env_id"])
+def a_discard_env(a):
+    form = {"action": "drop", "env": a["env_id"], "item": a.get("item_id") or ""}
+    _env(a["env_id"])
+    if _bool(a.get("only_failed", False)):
+        form["only_failed"] = "1"
+    return ok(gui("POST", "/settings/environments", form=form), pending=core.envs.pending(a["env_id"]))
+
+
+@action("retry_environment_changes", "POST", "/environments/{env_id}/retry", "envs.manage", "Umgebungen",
+        "Fehlgeschlagene Änderungen erneut übertragen (item_id = nur eine).", dict(ENV_ID, item_id=S(STR)), ["env_id"])
+def a_retry_env(a):
+    _env(a["env_id"])
+    return ok(gui("POST", "/settings/environments", form={"action": "retry", "env": a["env_id"], "item": a.get("item_id") or ""}))
+
+
+@action("call_environment", "POST", "/environments/{env_id}/call", "envs.view", "Umgebungen",
+        "REST-Aufruf an eine Umgebung weiterreichen, z. B. method GET, path /jobs (= /api/v1/jobs der Umgebung) oder method "
+        "PATCH, path /jobs/<id> mit body. Es gelten die Rechte des API-Keys der Umgebung. Ist sie nicht erreichbar, werden "
+        "Änderungen (nicht GET) vorgemerkt und beim nächsten Kontakt übertragen (Antwort queued=true, Status 202); Aktionen "
+        "wie run/stop/test gehen nur mit Verbindung.",
+        dict(ENV_ID, method=S(STR, enum=["GET", "POST", "PUT", "PATCH", "DELETE"]), path=S(STR), body={"type": "object"}),
+        ["env_id", "path"])
+def a_call_env(a):
+    _env(a["env_id"])
+    method = (a.get("method") or "GET").upper()
+    if method != "GET" and not g.access.has("envs.view"):
+        raise ApiError(403, _t("Keine Berechtigung"))
+    st, data = core.envs.api_call(a["env_id"], method, a["path"], a.get("body"), by=g.user)
+    if st >= 400:
+        raise ApiError(st, data.get("error") or f"HTTP {st}")
+    return {"ok": True, "status": st, "data": data} if not isinstance(data, dict) or not data.get("queued") else data
+
+
+@action("get_startup_check", "GET", "/settings/startup", None, "Einstellungen",
+        "Verhalten beim Programmstart: mode (off = Aufgaben sofort, check = erst nach Updates suchen, install = erst Updates "
+        "suchen und installieren, danach Aufgaben), wait (höchstens warten, Sekunden), state und detail der letzten Prüfung, "
+        "hold (Zeitpläne warten gerade noch).", ro=True)
+def a_get_startup(a):
+    if not (g.access.has("system.settings") or g.access.has("system.update")):
+        raise ApiError(403, _t("Keine Berechtigung") + " (system.settings / system.update)")
+    return dict(core.startup_status(), selfupdate_possible=core.selfupdate_possible(), platform=core.PLATFORM)
+
+
+@action("update_startup_check", "PATCH", "/settings/startup", "system.settings", "Einstellungen",
+        "Verhalten beim Programmstart ändern: mode (off, check, install), wait (30–1800 Sekunden). Gilt ab dem nächsten Start.",
+        {"mode": S(STR, enum=["off", "check", "install"]), "wait": S(INT)})
+def a_update_startup(a):
+    _check_keys(a, ("mode", "wait"))
+    cur = core.startup_status()
+    msg = done(gui("POST", "/settings/updates", form={"section": "startup", "startup_update": a.get("mode", cur["mode"]),
+                                                      "startup_update_wait": str(a.get("wait", cur["wait"]))}))
+    return dict(core.startup_status(), ok=True, message=msg)
+
+
+@action("get_windows_settings", "GET", "/settings/windows", "system.settings", "Einstellungen",
+        "Nur Windows-Version: autostart (mit Windows starten), listen_lan (im Netzwerk erreichbar), port, open_browser, "
+        "home (Programmordner), data (Datenordner), listen (aktuelle Adresse), edition (installed = per Setup installiert, "
+        "portable = ZIP mit Daten im Unterordner data, folder = Ordner ohne Markierung, Daten unter %LOCALAPPDATA%).", ro=True)
+def a_get_windows(a):
+    if not core.WINDOWS:
+        raise ApiError(404, _t("Nur in der Windows-Version."))
+    s = core.load_settings()
+    return {"autostart": core.winplat.autostart_get(), "listen_lan": bool(s.get("win_listen_lan")), "port": int(s.get("win_port") or 8080),
+            "open_browser": bool(s.get("win_open_browser", True)), "home": core.winplat.HOME,
+            "data": os.path.dirname(core.CONFIG_DIR), "listen": core.LISTEN, "edition": core.winplat.edition()}
+
+
+@action("update_windows_settings", "PATCH", "/settings/windows", "system.settings", "Einstellungen",
+        "Nur Windows-Version: autostart, listen_lan, port, open_browser ändern (Netzwerk und Port gelten nach einem Neustart).",
+        {"autostart": S(BOOL), "listen_lan": S(BOOL), "port": S(INT), "open_browser": S(BOOL)})
+def a_update_windows(a):
+    if not core.WINDOWS:
+        raise ApiError(404, _t("Nur in der Windows-Version."))
+    _check_keys(a, ("autostart", "listen_lan", "port", "open_browser"))
+    cur = a_get_windows({})
+    v = dict(cur, **a)
+    form = {"win_port": str(v["port"])}
+    for k, f in (("autostart", "win_autostart"), ("listen_lan", "win_listen_lan"), ("open_browser", "win_open_browser")):
+        if _bool(v[k]):
+            form[f] = "on"
+    msg = done(gui("POST", "/settings/windows", form=form))
+    return dict(a_get_windows({}), ok=True, message=msg)

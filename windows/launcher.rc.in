@@ -1,0 +1,30 @@
+#include <winver.h>
+1 ICON "mirrorsync.ico"
+1 VERSIONINFO
+FILEVERSION @V1@,@V2@,@V3@,0
+PRODUCTVERSION @V1@,@V2@,@V3@,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040704b0"
+    BEGIN
+      VALUE "CompanyName", "MirrorSync"
+      VALUE "FileDescription", "MirrorSync - 1:1-Spiegelung mit Web-GUI"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "MirrorSync"
+      VALUE "LegalCopyright", "MIT License"
+      VALUE "OriginalFilename", "MirrorSync.exe"
+      VALUE "ProductName", "MirrorSync"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x407, 1200
+  END
+END

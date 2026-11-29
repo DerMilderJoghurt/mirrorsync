@@ -143,10 +143,16 @@ jobs:
     uses: ./.github/workflows/android.yml
     secrets: inherit
 
+  # Windows version (windows/), see windows.yml: installer and portable ZIP. The release job attaches both.
+  windows:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/windows.yml
+
   # On a new version in app/VERSION, automatically creates tag vX.Y.Z and a GitHub release
-  # (text from the matching CHANGELOG section, ZIP of the repo and the signed Android APK attached).
+  # (text from the matching CHANGELOG section; attached: MirrorSync-<v>-docker.zip (repo), MirrorSync-<v>-android.apk,
+  # MirrorSync-<v>-windows-installer.exe and MirrorSync-<v>-windows-portable.zip).
   release:
-    needs: [build, android]
+    needs: [build, android, windows]
     if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
@@ -158,6 +164,13 @@ jobs:
         with:
           name: mirrorsync-apk
           path: apk
+
+      - name: Get the Windows packages
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: mirrorsync-windows
+          path: win
 
       - name: Create release or update its text
         env:
@@ -179,11 +192,16 @@ jobs:
             echo "Release v$V already exists, only updating its text from the CHANGELOG."
             gh release edit "v$V" --notes-file notes.md
           else
-            git archive --format=zip --prefix=mirrorsync/ -o "mirrorsync-$V.zip" HEAD
-            gh release create "v$V" "mirrorsync-$V.zip" \
+            git archive --format=zip --prefix=mirrorsync/ -o "MirrorSync-$V-docker.zip" HEAD
+            gh release create "v$V" "MirrorSync-$V-docker.zip" \
               --target "$GITHUB_SHA" --title "MirrorSync $V" --notes-file notes.md --latest
           fi
           # signed APK only (an unsigned one cannot be installed)
           if [ -f "apk/mirrorsync-$V.apk" ]; then
-            gh release upload "v$V" "apk/mirrorsync-$V.apk" --clobber
+            cp "apk/mirrorsync-$V.apk" "MirrorSync-$V-android.apk"
+            gh release upload "v$V" "MirrorSync-$V-android.apk" --clobber
           fi
+          # Windows: the self-update looks for exactly these names (app/winplat.py)
+          for f in "win/MirrorSync-$V-windows-installer.exe" "win/MirrorSync-$V-windows-portable.zip"; do
+            if [ -f "$f" ]; then gh release upload "v$V" "$f" --clobber; fi
+          done

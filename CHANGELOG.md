@@ -3,6 +3,69 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.0 – 2026-11-29
+**Windows version (new): installer or portable**
+- MirrorSync is now also available as a **Windows program**, in two variants. Python and **rclone.exe** are included in
+  both. The interface opens in the browser and a **tray icon** appears at the bottom right (Open, Settings, Restart,
+  Quit).
+  - **Installer** `MirrorSync-1.60.0-windows-installer.exe`: **a single exe** that contains everything. Choose the
+    language (German, English, Spanish, French, Italian), confirm the folder, done. Installs **for all users** to
+    `C:\Program Files\MirrorSync` (Windows asks for admin rights), with a **Start menu entry** (also console and
+    uninstall), optional **desktop icon** and **Start with Windows** for all users. At the end: "Start MirrorSync now".
+  - **Portable** `MirrorSync-1.60.0-windows-portable.zip`: extract into any folder (e.g. `C:\MirrorSync` or a USB
+    stick) and start **MirrorSync.exe**, nothing is installed. Data is stored in the `data` subfolder next to the exe.
+- Installed: settings, jobs and logs are stored **for the whole PC** in `C:\ProgramData\MirrorSync`; every user sees
+  the same jobs. MirrorSync runs only once per PC: if a second user starts it, only the interface of the running
+  instance opens. Running the installer of a newer version updates the installation; silently with `/S`, desktop icon
+  and autostart are kept.
+- **Uninstall** via Windows Settings → Apps → MirrorSync: stops MirrorSync, removes program, shortcuts and autostart
+  and asks whether to delete the data as well (default: keep).
+- Local folders as drive paths (e.g. `C:/Users/…`), browsing shows the drives.
+- New page **Settings → Windows**: variant (installed, portable), start with Windows, open browser, reachable on the
+  network (default: this PC only), port.
+- **Self-update** on Windows too: portable downloads the ZIP of the latest release and replaces the program files,
+  installed downloads the installer and installs it silently (Windows asks for admin rights once). MirrorSync then
+  restarts, on error the old version. **Restart** restarts MirrorSync.exe.
+- The files are not signed: SmartScreen warns on first start ("More info" → "Run anyway").
+
+**Environments: manage further MirrorSync instances**
+- This instance becomes the **central** one for further MirrorSync installations (Docker or Windows). Manage them via
+  the new **Environments** item in the sidebar (and the mobile bar) or under **Settings → Environments**. Switch in the
+  sidebar (**🌐 Environment**) or in the bar at the top, then operate the complete interface of the environment. A
+  **number** on the item shows environments that are unreachable, refused or have failed changes.
+- Connection via an API key of the other instance with the new option **"A central instance may operate the web
+  interface with this key"**. The key's permissions apply there, its audit log shows "Central (name, user)".
+- **Unreachable?** The central instance shows the pages loaded last ("as of …") and **queues changes**. They are
+  transferred automatically in the right order at the next contact (checked every minute). Start, test and browse
+  only work with a connection.
+- Per environment: state, version, **pending** and **failed** changes with the environment's message, **↻ Sync**,
+  **Edit**, **Retry**, **Discard**, **Remove**.
+- New permissions `envs.view` (view, switch) and `envs.manage` (manage).
+
+**Updates first on program start**
+- Settings → Updates → **On program start**: **Start jobs immediately**, **Check for updates first** (default) or
+  **Check for and install updates first**. Schedules start only after the check, when installing after the restart
+  with the new version. Maximum waiting time adjustable (30 to 1800 seconds).
+- If an update fails, jobs start with the previous version; the same version is not retried for 6 hours. Notice at
+  the top of every page while the check is running.
+
+**Fixed**
+- Address fields (`type=url`, `search`, `tel`) were white default inputs and now match the design.
+
+**API and MCP**
+- New tools: `list_environments`, `get_environment`, `create_environment`, `update_environment`,
+  `delete_environment`, `sync_environment`, `discard_environment_changes`, `retry_environment_changes`,
+  `call_environment` (REST call to an environment, queued when offline), `get_startup_check`, `update_startup_check`,
+  `get_windows_settings` (with `edition`), `update_windows_settings` (Windows only).
+- API keys: new field `central`. `status` returns `platform` (docker, windows, linux) and `windows_edition`.
+
+**Build and release**
+- `windows/build_windows.py` builds both Windows variants (also on Linux; installer with NSIS:
+  `windows/installer.nsi`, `apt install nsis`; `--no-installer` = ZIP only). `windows/github/windows.yml` is a ready
+  GitHub workflow that attaches both files to every release.
+- **New file names in the release**, the purpose is in the name: `MirrorSync-1.60.0-docker.zip`,
+  `MirrorSync-1.60.0-android.apk`, `MirrorSync-1.60.0-windows-installer.exe`, `MirrorSync-1.60.0-windows-portable.zip`.
+
 ## 1.59.0 – 2026-11-28
 **Multiple destinations (extends 1.58.0)**
 - Extra destinations are now added with **＋ Add destination**, each with **Browse** like source and destination

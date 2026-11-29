@@ -1,0 +1,9 @@
+MirrorSync portabel / portable
+==============================
+
+Diese Datei sorgt dafür, dass MirrorSync seine Daten (Einstellungen, Aufgaben, Logs) im Unterordner "data"
+neben MirrorSync.exe speichert. So lässt sich der ganze Ordner verschieben oder auf einem USB-Stick nutzen.
+Ohne diese Datei liegen die Daten unter %LOCALAPPDATA%\MirrorSync.
+
+This file makes MirrorSync keep its data (settings, tasks, logs) in the "data" subfolder next to MirrorSync.exe,
+so the whole folder can be moved or used from a USB stick. Without this file the data lives in %LOCALAPPDATA%\MirrorSync.

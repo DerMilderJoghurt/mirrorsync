@@ -31,8 +31,16 @@ import flask
 from flask import Flask, abort, g, has_request_context, redirect, request, send_file, session, url_for
 from jinja2 import BaseLoader, TemplateNotFound
 
+import winplat
+winplat.hide_console_windows()
+if winplat.WINDOWS:   # Windows-Version: Daten unter %LOCALAPPDATA%\MirrorSync, sofern nicht anders gesetzt (seit 1.60.0)
+    _wc, _wl = winplat.default_dirs()
+    os.environ.setdefault("CONFIG_DIR", _wc)
+    os.environ.setdefault("LOG_DIR", _wl)
+    os.environ.setdefault("TZ", "Europe/Berlin")
 import api
 import apigui
+import envs
 import audit
 import backup
 import bwlimit
@@ -72,6 +80,8 @@ from templates import ICONS, TEMPLATES
 
 CONFIG_DIR = os.environ.get("CONFIG_DIR", "/config")
 LOG_DIR = os.environ.get("LOG_DIR", "/logs")
+PLATFORM = winplat.PLATFORM
+WINDOWS = winplat.WINDOWS
 RCLONE_CONF = os.path.join(CONFIG_DIR, "rclone.conf")
 JOBS_FILE = os.path.join(CONFIG_DIR, "jobs.json")
 TZ = os.environ.get("TZ", "Europe/Berlin")
@@ -87,6 +97,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), e
 
 os.makedirs(CONFIG_DIR, exist_ok=True)
 os.makedirs(LOG_DIR, exist_ok=True)
+winplat.init(CONFIG_DIR)
 if not os.path.exists(RCLONE_CONF):
     open(RCLONE_CONF, "a").close()
 
@@ -121,6 +132,8 @@ def render_template(template_name, /, **ctx):
         for k in BRIDGE_CTX:
             if ctx.get(k) is not None and k not in br["out"]:
                 br["out"][k] = ctx[k]
+    if has_request_context() and g.get("central") and ctx.get("err") and not g.get("central_err"):
+        g.central_err = ctx["err"]   # Zentrale: Fehler einer vorgemerkten Aenderung erkennen (seit 1.60.0)
     return flask.render_template(f"{i18n.current()}::{template_name}", **ctx)
 
 
@@ -130,6 +143,8 @@ def _flash_err(text):
     br = g.get("bridge")
     if br is not None:
         br["out"]["err"] = text
+    if g.get("central") and not g.get("central_err"):
+        g.central_err = text
 
 
 def _req_lang():
@@ -149,7 +164,8 @@ app.jinja_env.globals.update(_=i18n.t, lang_code=i18n.current, LANGS=i18n.langua
                              bw_unit=lambda: load_settings().get("bw_unit") or "MB/s")
 app.jinja_env.filters["regex_cmd"] = lambda h: (re.search(r'rclone authorize "[^\n]*', h or "") or [None])[0]
 app.jinja_env.globals["VERSION"] = VERSION
-app.jinja_env.globals["SELFUPD_OK"] = lambda: os.path.exists(selfupdate.SOCK)
+app.jinja_env.globals["SELFUPD_OK"] = lambda: selfupdate_possible()
+app.jinja_env.globals["PLATFORM"] = winplat.PLATFORM
 app.jinja_env.globals["RELEASE_URL"] = f"https://github.com/{update.REPO}/releases/tag/v{VERSION}"
 app.jinja_env.globals["UPDATE"] = lambda: update_status() if g.get("user") else None
 notify.VERSION = VERSION
@@ -160,7 +176,8 @@ app.jinja_env.globals["HELP_ANCHOR"] = {"/settings": "#notify", "/settings/gener
                                         "/settings/security": "#security", "/settings/updates": "#maint", "/settings/restart": "#maint",
                                         "/settings/logs": "#maint", "/settings/monitoring": "#monnet", "/settings/network": "#monnet",
                                         "/settings/api": "#api", "/settings/backup": "#backup", "/users": "#users",
-                                        "/roles": "#users", "/groups": "#users", "/account": "#account", "/users/log": "#users"}
+                                        "/roles": "#users", "/groups": "#users", "/account": "#account", "/users/log": "#users",
+                                        "/settings/environments": "#envs", "/environments": "#envs", "/settings/windows": "#windows"}
 # Einstellungen: Leiste links mit Gruppen und Suchindex (nur erlaubte Seiten)
 app.jinja_env.globals["SETTINGS_NAV"] = lambda: settingsnav.nav(request.path, can, g.get("role") == "admin")
 app.jinja_env.globals["SETTINGS_INDEX"] = lambda: settingsnav.index(can, g.get("role") == "admin")
@@ -727,6 +744,8 @@ LOG_DEFAULTS = {"log_keep_runs": "50", "log_keep_days": "30", "log_keep_unit": "
                 "lock_attempts": "5", "lock_minutes": "15", "lock_notify": True, "require_2fa_mode": "off",
                 "fail_notify": "", "fail_notify_minutes": "15", "audit_keep_days": "365", "update_check": True, "update_interval": "60", "update_notify": False, "update_notify_channels": [],
                 "selfupdate_auto": False, "selfupdate_time": "04:00", "selfupdate_prune": True,
+                "startup_update": "check", "startup_update_wait": "120", "env_central_name": "",
+                "win_listen_lan": False, "win_port": "8080", "win_open_browser": True,
                 "restart_auto": False, "restart_time": "04:30", "restart_days": [6],
                 "max_parallel": "0", "share_max_days": "30", "share_enabled": True, "thumbs": True, "thumbs_max_mb": "20", "save_delete_check": True,
                 "ical_days": "14", "monitor_public": False, "volume_limit_gb": "", "volume_warn_pct": "80", "volume_notify": True, "volume_stop": False}
@@ -757,6 +776,13 @@ def update_status():
 _selfupdate_lock = threading.Lock()
 
 
+def selfupdate_possible():
+    """Kann sich MirrorSync selbst aktualisieren? Docker: Socket eingebunden; Windows: Programmordner beschreibbar."""
+    if WINDOWS:
+        return winplat.available()[0]
+    return os.path.exists(selfupdate.SOCK)
+
+
 def selfupdate_status():
     """Selbst-Update: Socket vorhanden? Welches Image? Letzter Stand. Fuer GUI und API."""
     s = load_settings()
@@ -764,7 +790,7 @@ def selfupdate_status():
         _selfupdate_record()
     except Exception as e:  # noqa: BLE001
         print(f"Selbst-Update: {e}", flush=True)
-    out = selfupdate.info()
+    out = winplat.info() if WINDOWS else selfupdate.info()
     out.update(auto=bool(s.get("selfupdate_auto")), time=s.get("selfupdate_time") or "04:00",
                jobs_running=sorted(_running))
     return out
@@ -773,6 +799,15 @@ def selfupdate_status():
 def run_selfupdate(by, wait=False):
     """Selbst-Update anstossen (Image holen, Hilfs-Container starten). Liefert (status, text).
     status: started | current | busy | error. Laeuft im Hintergrund, ausser wait=True."""
+    if WINDOWS:
+        if _running:
+            return "busy", "Es laufen gerade Aufgaben. Bitte warten, bis sie fertig sind."
+        st, text = winplat.start(update.REPO, by, VERSION, _exit_for_update)
+        if st == "started":
+            audit_add("system", "Update gestartet", f"v{VERSION}", detail=text, user=by)
+        elif st == "error":
+            audit_add("system", "Update fehlgeschlagen", f"v{VERSION}", detail=text, user=by)
+        return st, text
     ok, why = selfupdate.available()
     if not ok:
         return "error", ("Der Docker-Socket ist nicht eingebunden." if why == "socket" else f"Docker nicht erreichbar: {why}")
@@ -816,13 +851,24 @@ def run_selfupdate(by, wait=False):
     return "started", "Das neue Image wird geladen. Ist es neuer, startet MirrorSync in etwa einer Minute neu."
 
 
+def _exit_for_update():
+    """Windows-Update: laufende rclone-Prozesse beenden und MirrorSync verlassen (das Update-Skript startet neu)."""
+    for p in list(_running.values()):
+        try:
+            p.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    os._exit(0)
+
+
 def _selfupdate_record():
     """Ergebnis eines Updates (vom Hilfs-Container in selfupdate.json geschrieben) einmal ins Audit-Log uebernehmen."""
-    st = selfupdate.read_state()
+    mod = winplat if WINDOWS else selfupdate
+    st = mod.read_state()
     if st.get("state") not in ("ok", "failed") or st.get("recorded"):
         return
     st["recorded"] = True
-    selfupdate.write_state(st)
+    mod.write_state(st)
     fr, to = st.get("from_version", ""), st.get("to_version") or VERSION
     if st["state"] == "ok":
         audit_add("system", "Update abgeschlossen", f"v{fr} → v{to}", user=st.get("by"),
@@ -834,7 +880,7 @@ def _selfupdate_record():
 
 def _selfupdate_due(s):
     """Automatisches Selbst-Update: einmal am Tag ab der eingestellten Uhrzeit, sobald keine Aufgabe laeuft."""
-    if not s.get("selfupdate_auto") or not os.path.exists(selfupdate.SOCK):
+    if not s.get("selfupdate_auto") or not selfupdate_possible():
         return False
     now = time.strftime("%H:%M")
     return now >= (s.get("selfupdate_time") or "04:00") and s.get("selfupdate_last_auto") != time.strftime("%Y-%m-%d") and not _running
@@ -848,8 +894,10 @@ def restart_status():
     s = load_settings()
     sock, why = selfupdate.available()
     days = [d for d in (s.get("restart_days") or []) if d in timewin.ALL_DAYS]
+    if WINDOWS:
+        sock = False
     return {"socket": sock, "policy": selfupdate.restart_policy() if sock else "",
-            "method": "docker" if sock else "exit", "auto": bool(s.get("restart_auto")),
+            "method": "windows" if WINDOWS else ("docker" if sock else "exit"), "auto": bool(s.get("restart_auto")),
             "time": s.get("restart_time") or "04:30", "days": days, "days_text": timewin.days_text(days, i18n.translate) if days else "",
             "last": s.get("restart_last") or {}, "jobs_running": sorted(_running)}
 
@@ -865,9 +913,10 @@ def do_restart(by, force=False):
     if not _selfupdate_lock.acquire(blocking=False):
         _restart_lock.release()
         return False, "Es läuft schon ein Neustart oder ein Update."
-    sock, _ = selfupdate.available()
+    sock, _ = selfupdate.available() if not WINDOWS else (False, "")
     s = load_settings()
-    s["restart_pending"] = {"by": by, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "method": "docker" if sock else "exit",
+    s["restart_pending"] = {"by": by, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "method": "windows" if WINDOWS else ("docker" if sock else "exit"),
                             "stopped_jobs": len(_running)}
     save_settings(s)
     audit_add("system", "Neustart ausgelöst", f"v{VERSION}", user=by,
@@ -875,6 +924,9 @@ def do_restart(by, force=False):
               + (i18n.t(", {0} laufende Aufgaben abgebrochen", len(_running)) if _running else ""))
     for jid in list(_running):
         stop_job(jid)
+    if WINDOWS:
+        winplat.restart_self(lambda: os._exit(0))
+        return True, "MirrorSync startet neu. Die Oberfläche ist gleich wieder erreichbar."
     if sock:
         try:
             selfupdate.restart_self()
@@ -909,6 +961,91 @@ def _restart_due(s):
     days = s.get("restart_days") or []
     return now.weekday() in days and now.strftime("%H:%M") >= (s.get("restart_time") or "04:30") \
         and s.get("restart_last_auto") != now.strftime("%Y-%m-%d")
+
+
+# ---------------------------------------------------------------- Startpruefung: erst Updates, dann Aufgaben (seit 1.60.0)
+STARTUP = {"hold": False, "state": "", "detail": "", "started": "", "finished": ""}
+STARTUP_MODES = ("off", "check", "install")
+
+
+def startup_mode(s=None):
+    s = s or load_settings()
+    if "startup_update" not in DB.get_map("settings") and not s.get("update_check", True):
+        return "off"   # wer die Update-Suche abgeschaltet hat, bekommt sie auch beim Start nicht ungefragt
+    m = s.get("startup_update")
+    return m if m in STARTUP_MODES else "check"
+
+
+def _startup_wait(s):
+    try:
+        return max(30, min(1800, int(str(s.get("startup_update_wait") or "120"))))
+    except ValueError:
+        return 120
+
+
+def startup_gate():
+    """Beim Programmstart: je nach Einstellung erst nach Updates suchen (und sie installieren), danach die Zeitplaene
+    starten. Laeuft im Hintergrund, die Oberflaeche ist sofort erreichbar."""
+    s = load_settings()
+    mode = startup_mode(s)
+    STARTUP.update(started=time.strftime("%Y-%m-%d %H:%M:%S"), state="checking" if mode != "off" else "done")
+    try:
+        if mode == "off":
+            return
+        print("Startprüfung: suche nach Updates, Aufgaben starten danach.", flush=True)
+        st = update.check()
+        if st.get("error"):
+            STARTUP.update(detail=["Prüfung fehlgeschlagen: {0}", st["error"]])
+            print(f"Startprüfung: {st['error']}", flush=True)
+            return
+        latest = st.get("latest") or ""
+        if not update.newer(latest, VERSION):
+            STARTUP.update(detail=["MirrorSync ist aktuell ({0}).", VERSION])
+            return
+        notify_update(st)
+        if mode != "install":
+            STARTUP.update(detail=["Neue Version {0} verfügbar.", latest])
+            print(f"Startprüfung: neue Version {latest} verfügbar (nur prüfen eingestellt).", flush=True)
+            return
+        last = s.get("startup_update_last") or {}
+        if last.get("version") == latest and time.time() - float(last.get("ts") or 0) < 6 * 3600:
+            STARTUP.update(detail=["Update auf {0} wurde vor Kurzem schon versucht, Aufgaben starten ohne Update.", latest])
+            print(f"Startprüfung: Update auf {latest} kurz zuvor schon versucht, starte ohne Update.", flush=True)
+            return
+        if not selfupdate_possible():
+            STARTUP.update(detail=["Neue Version {0} verfügbar, selbst installieren geht hier nicht (Docker-Socket fehlt bzw. Image lokal gebaut).", latest])
+            return
+        s = load_settings()
+        s["startup_update_last"] = {"version": latest, "ts": time.time()}
+        save_settings(s)
+        STARTUP.update(state="installing", detail=["Installiere Version {0} …", latest])
+        res, text = run_selfupdate("Programmstart", wait=True)
+        print(f"Startprüfung: Update {res}: {text}", flush=True)
+        if res != "started":
+            STARTUP.update(detail=[text])
+            return
+        # Gleich wird MirrorSync ersetzt bzw. beendet. Klappt das nicht, nach der Wartezeit trotzdem weitermachen.
+        deadline = time.time() + _startup_wait(s) + (selfupdate.HEALTH_WAIT if not WINDOWS else 0)
+        while time.time() < deadline:
+            time.sleep(5)
+        STARTUP.update(detail=["Update wurde nicht abgeschlossen, Aufgaben starten mit Version {0}.", VERSION])
+        print("Startprüfung: Update nicht abgeschlossen, Aufgaben starten trotzdem.", flush=True)
+    except Exception as e:  # noqa: BLE001
+        STARTUP.update(detail=[str(e)[:200]])
+        print(f"Startprüfung: {e}", flush=True)
+    finally:
+        STARTUP.update(hold=False, state="done", finished=time.strftime("%Y-%m-%d %H:%M:%S"))
+        schedule_all()
+
+
+def startup_status():
+    s = load_settings()
+    d = STARTUP.get("detail") or ""
+    return dict(STARTUP, mode=startup_mode(s), wait=_startup_wait(s), hold=bool(STARTUP.get("hold")),
+                detail=i18n.t(*d) if isinstance(d, list) and d else str(d))
+
+
+app.jinja_env.globals["STARTUP"] = lambda: startup_status() if STARTUP.get("hold") else None
 
 
 def _update_loop():
@@ -2626,6 +2763,9 @@ def start_followers(job_id, status, dry, log_path, _seen=None, _notes=None):
 
 
 def schedule_all():
+    if STARTUP.get("hold"):   # Startpruefung (Updates) laeuft noch: Zeitplaene erst danach (seit 1.60.0)
+        STARTUP["resched"] = True
+        return
     chg = scheduler.get_job("_autobackup_change")   # geplante Sicherung nach einer Aenderung behalten (seit 1.59.0)
     chg_at = chg.next_run_time if chg else None
     for j in scheduler.get_jobs():
@@ -3019,6 +3159,7 @@ ENDPOINT_PERMS = {
     "jobgroup_delete": "jobs.groups", "jobgroup_run": "jobs.run", "jobgroup_stop": "jobs.run", "stats_page": "jobs.view", "report_send": "notify.edit", "notify_test_all": "notify.edit",
     "changelog_page": None, "changelog_seen": None, "help_page": None, "welcome_page": None,
     "webhooks_settings": "system.webhooks", "bot_settings": "system.bot",
+    "env_switch": None, "environments_settings": "envs.view", "environments_page": "envs.view", "environments_state": "envs.view", "windows_settings": "system.settings",
 }
 
 
@@ -3160,10 +3301,22 @@ def auth():
         return None   # Freigabelinks, Kalender-Abo, Start-Webhooks: Token in der Adresse; Discord: Signatur (seit 1.58.0/1.59.0)
     if request.path.startswith(("/static", "/health/")) or request.path in ("/health", "/favicon.ico", "/metrics"):
         return None   # /health/jobs und /metrics pruefen den Zugriff selbst (API-Key, Sitzung oder freigegeben)
-    if request.path.startswith(("/api/v1", "/mcp")):   # REST-API und MCP: API-Key (Bearer)
+    if request.path.startswith(("/api/v1", "/mcp")) and not (request.cookies.get(app.config["SESSION_COOKIE_NAME"])
+                                                            and session.get("env") and not request.headers.get("Authorization")
+                                                            and request.path.startswith("/api/v1")
+                                                            and not request.path.startswith("/api/v1/environments")):
+        # REST-API und MCP: API-Key (Bearer). Ausnahme: GUI-Aufrufe der API, waehrend eine Umgebung gewaehlt ist
         if not store.load():
             return {"error": "MirrorSync ist noch nicht eingerichtet."}, 503
         return api.authenticate()
+    ca = envs.central_auth()   # Zentrale bedient diese Instanz (Umgebungen, seit 1.60.0)
+    if ca is not False:
+        if ca is not None:
+            return ca
+        perm = endpoint_perm()
+        if (perm and not g.access.has(perm)) or not scope_ok():
+            return {"ok": False, "error": "Keine Berechtigung"}, 403
+        return None
     lang_q = request.args.get("lang")
     if lang_q and i18n.valid(lang_q):
         session["lang"] = lang_q   # Auswahl auf der Anmelde-/Einrichtungsseite
@@ -3188,6 +3341,9 @@ def auth():
         if wants_json:
             return {"ok": False, "error": i18n.t("Bitte zuerst die Zwei-Faktor-Anmeldung einrichten (Einstellungen → Mein Konto).")}, 403
         return redirect(url_for("account"))
+    px = envs.maybe_proxy()   # gewaehlte Umgebung: Anfrage dorthin weiterreichen (seit 1.60.0)
+    if px is not None:
+        return px
     perm = endpoint_perm()
     if (perm and not g.access.has(perm)) or not scope_ok():
         if wants_json:
@@ -3258,7 +3414,7 @@ def _groups_audit():
 
 
 def _keys_audit():
-    keep = ("name", "role", "expires", "ips", "disabled", "lock_from", "lock_until", "windows", "lang")
+    keep = ("name", "role", "expires", "ips", "disabled", "lock_from", "lock_until", "windows", "lang", "central")
     out = {kid: {x: k.get(x) for x in keep} for kid, k in DB.get_map("apikey").items()}
     for v in out.values():
         v["windows"] = api.windows_text(v.get("windows")) if v.get("windows") else ""
@@ -3315,6 +3471,8 @@ def _request_info():
     br = g.get("bridge")
     if br is not None:
         via = br.get("via") or "REST-API"
+    elif g.get("central"):
+        via = f"Zentrale ({g.get('central_from') or '?'}, {g.central})"
     elif g.get("api_key") or path.startswith(("/api/", "/mcp")):
         via = "MCP" if path.startswith("/mcp") else "REST-API"
     else:
@@ -3356,7 +3514,7 @@ def _audit_target(kind, key, obj):
 @app.after_request
 def _audit_after(resp):
     ep = request.endpoint
-    if request.method not in WRITE_METHODS or resp.status_code >= 400:
+    if request.method not in WRITE_METHODS or resp.status_code >= 400 or g.get("env_proxied"):
         return resp
     try:
         logged = False
@@ -6416,6 +6574,17 @@ def _general_page(gpage):
             s.update(restart_auto="restart_auto" in request.form, restart_time=tm, restart_days=days)
             save_settings(s)
             msg = "Gespeichert."
+    elif request.method == "POST" and request.form.get("section") == "startup":
+        mode = request.form.get("startup_update")
+        wait = (request.form.get("startup_update_wait") or "120").strip()
+        if mode not in STARTUP_MODES:
+            err = "Bitte eine Möglichkeit wählen."
+        elif not wait.isdigit() or not 30 <= int(wait) <= 1800:
+            err = "Wartezeit: 30 bis 1800 Sekunden."
+        else:
+            s.update(startup_update=mode, startup_update_wait=str(int(wait)))
+            save_settings(s)
+            msg = "Gespeichert. Gilt ab dem nächsten Start."
     elif request.method == "POST" and request.form.get("section") == "selfupdate":
         tm = (request.form.get("selfupdate_time") or "").strip()
         if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", tm):
@@ -6510,7 +6679,7 @@ def _general_page(gpage):
         except Exception:  # noqa: BLE001 - nur Anzeige
             old_imgs = None
     return render_template("general.html", gpage=gpage, gtitle=GENERAL_PAGES[gpage],
-                           upd_hist=_update_history() if gpage == "updates" else [], s=s, msg=msg, err=err, usage=usage, bw_cfg=bw, geo=geoip.status(), pk_now=pk_rp_id,
+                           upd_hist=_update_history() if gpage == "updates" else [], s=s, startup=startup_status(), msg=msg, err=err, usage=usage, bw_cfg=bw, geo=geoip.status(), pk_now=pk_rp_id,
                            attribution=Markup(geoip.ATTRIBUTION), my_ip=_client_ip(), my_loc=geoip.locate(_client_ip()),
                            next_geoip=next_run("_geoip"), tz=TZ, upd=update_status(), purge=purge, upd_channels=_notify_channel_list(),
                            selfupd=selfupd, old_imgs=old_imgs, restart=restart_status() if gpage == "restart" and (g.access.has("system.restart") or g.access.has("system.settings")) else None,
@@ -7789,7 +7958,9 @@ def browse():
                     "kind": "remote", "type": r["type"]}
                    for r in list_remotes() if g.access.remote_ok(r["name"])]
         if g.access.has("local.paths"):
-            if os.path.isdir("/data"):
+            if WINDOWS:   # Windows-Version: Laufwerke (seit 1.60.0)
+                entries += [{"name": d, "path": d, "kind": "local", "type": "Laufwerk"} for d in winplat.drives()]
+            elif os.path.isdir("/data"):
                 entries.append({"name": "/data", "path": "/data", "kind": "local", "type": "lokale Ordner"})
         return {"ok": True, "path": "", "root": True, "entries": entries, "dirs": [],
                 "hint": None if entries else "Noch keine Speicherorte angelegt."}
@@ -8238,6 +8409,155 @@ def hook_call(hid, token):
                                               "restore": "Wiederherstellungs-Test gestartet", "stop": "gestoppt"}.get(action, action),
                   st.get("name", ""), detail=f"{h.get('name', '')} · {_client_ip()} · {text}", user="Webhook")
     return dict({"ok": ok, "action": action, "message": i18n.translate(text), "state": target_state(h.get("target"))}, **extra), (200 if ok else 409)
+
+
+# ---------------------------------------------------------------- Umgebungen (seit 1.60.0)
+@app.get("/env/switch/<eid>")
+def env_switch(eid):
+    back = request.args.get("back") or "/"
+    if not back.startswith("/") or back.startswith("//") or back.startswith(("/env/", "/settings/environments", "/environments")):
+        back = "/"
+    if eid == "local":
+        session.pop("env", None)
+        return redirect(back)
+    if not can("envs.view") or not envs.get(eid):
+        session["flash"] = i18n.t("Diese Umgebung gibt es nicht.") if can("envs.view") else i18n.t("Keine Berechtigung")
+        return redirect("/")
+    session["env"] = eid
+    return redirect(back)
+
+
+def env_form_check(f, eid=None):
+    name = (f.get("name") or "").strip()[:60]
+    url = envs.clean_url(f.get("url"))
+    tok = (f.get("token") or "").strip()
+    if not name:
+        return None, "Bitte einen Namen angeben (z. B. NAS, Büro-PC)."
+    if not url:
+        return None, "Adresse bitte mit http:// oder https:// angeben, z. B. http://192.168.1.20:8080"
+    if any(x.get("name", "").lower() == name.lower() and k != eid for k, x in envs.load().items()):
+        return None, "Eine Umgebung mit diesem Namen gibt es schon."
+    if (tok or not eid) and not re.match(r"^msk_[0-9a-f]{8}_[A-Za-z0-9_-]{20,}$", tok):
+        return None, "API-Key ungültig (Form msk_…). Den Key in der anderen Instanz unter Einstellungen → API erstellen."
+    own = request.host_url.rstrip("/")
+    if url.rstrip("/") == own:
+        return None, "Das ist die Adresse dieser Instanz."
+    return {"name": name, "url": url, "token": tok, "verify": bool(f.get("verify"))}, None
+
+
+@app.route("/environments", methods=["GET", "POST"])
+def environments_page():
+    """Eigener Punkt „Umgebungen“ in der Seitenleiste (seit 1.60.0): dieselbe Verwaltung wie unter Einstellungen."""
+    return environments_settings(standalone=True)
+
+
+@app.route("/settings/environments", methods=["GET", "POST"])
+def environments_settings(standalone=False):
+    msg = err = None
+    if request.method == "POST":
+        if not can("envs.manage"):
+            return render_template("denied.html", perm=roles.PERM_LABELS.get("envs.manage")), 403
+        f = request.form
+        act, eid = f.get("action") or "", f.get("env") or ""
+        env = envs.get(eid)
+        if act in ("add", "edit"):
+            v, err = env_form_check(f, eid if act == "edit" else None)
+            if not err and act == "add":
+                eid = envs.create(v["name"], v["url"], v["token"], v["verify"], g.user)
+                ok, info = envs.check(eid)
+                audit_add("system", "Umgebung hinzugefügt", v["name"], detail=v["url"])
+                if ok:
+                    msg = i18n.t("Umgebung „{0}“ hinzugefügt, verbunden (v{1}).", v["name"], info)
+                else:
+                    msg = i18n.t("Umgebung „{0}“ hinzugefügt, aber noch keine Verbindung: {1}", v["name"], info)
+            elif not err and env:
+                envs.edit(eid, v["name"], v["url"], v["token"] or None, v["verify"])
+                ok, info = envs.check(eid)
+                audit_add("system", "Umgebung geändert", v["name"], detail=v["url"])
+                msg = i18n.t("Gespeichert, verbunden (v{0}).", info) if ok else i18n.t("Gespeichert, aber keine Verbindung: {0}", info)
+            elif not err:
+                err = "Diese Umgebung gibt es nicht."
+        elif act == "central_name":
+            st = load_settings()
+            st["env_central_name"] = (f.get("central_name") or "").strip()[:60]
+            save_settings(st)
+            msg = "Gespeichert."
+        elif not env:
+            err = "Diese Umgebung gibt es nicht."
+        elif act == "delete":
+            envs.delete(eid)
+            if session.get("env") == eid:
+                session.pop("env", None)
+            audit_add("system", "Umgebung entfernt", env["name"], detail=env["url"])
+            msg = i18n.t("Umgebung „{0}“ entfernt.", env["name"])
+        elif act == "check":
+            ok, info = envs.check(eid)
+            msg, err = (i18n.t("Verbunden (v{0}).", info), None) if ok else (None, info)
+        elif act == "sync":
+            r = envs.sync(eid)
+            if r["ok"]:
+                msg = i18n.t("{0} übertragen, {1} fehlgeschlagen, {2} noch offen.", r["sent"], r["failed"], r["pending"])
+            else:
+                err = i18n.t("Keine Verbindung: {0}", r["error"])
+        elif act == "drop":
+            n = envs.queue_drop(eid, f.get("item") or None, only_failed=bool(f.get("only_failed")))
+            audit_add("system", "Ausstehende Änderungen verworfen", env["name"], detail=str(n))
+            msg = i18n.t("{0} Änderungen verworfen.", n)
+        elif act == "retry":
+            n = envs.queue_retry(eid, f.get("item") or None)
+            msg = i18n.t("{0} Änderungen werden erneut übertragen.", n)
+            threading.Thread(target=envs.sync, args=(eid,), daemon=True).start()
+        else:
+            err = "Unbekannte Aktion."
+    rows = [envs.view(k, v, with_queue=True) for k, v in sorted(envs.load().items(), key=lambda kv: kv[1].get("name", "").lower())]
+    return render_template("environments.html", envs=rows, msg=msg, err=err, cur=session.get("env") or "",
+                           central_name=load_settings().get("env_central_name") or "", own_url=request.host_url.rstrip("/"),
+                           edit=request.args.get("edit") or "", standalone=standalone,
+                           base="/environments" if standalone else "/settings/environments")
+
+
+@app.route("/settings/windows", methods=["GET", "POST"])
+def windows_settings():
+    """Einstellungen der Windows-Version: Autostart, Erreichbarkeit im Netzwerk, Port, Browser beim Start."""
+    if not WINDOWS:
+        abort(404)
+    s = load_settings()
+    msg = err = None
+    if request.method == "POST":
+        port = (request.form.get("win_port") or "").strip()
+        if not port.isdigit() or not 1 <= int(port) <= 65535:
+            err = "Port: 1 bis 65535."
+        else:
+            restart_needed = bool(request.form.get("win_listen_lan")) != bool(s.get("win_listen_lan")) or port != str(s.get("win_port") or "8080")
+            s.update(win_listen_lan=bool(request.form.get("win_listen_lan")), win_port=str(int(port)),
+                     win_open_browser=bool(request.form.get("win_open_browser")))
+            save_settings(s)
+            want = bool(request.form.get("win_autostart"))
+            if want != winplat.autostart_get() and not winplat.autostart_set(want):
+                err = ("Den Autostart für alle Benutzer hat der Installer eingerichtet. Ausschalten: Installer erneut "
+                       "ausführen und den Haken „Mit Windows starten“ entfernen, oder MirrorSync als Administrator starten."
+                       if winplat.autostart_machine() else "Autostart konnte nicht geändert werden.")
+            msg = "Gespeichert." + (" " + i18n.t("Netzwerk und Port gelten nach einem Neustart (Einstellungen → Neustart).") if restart_needed else "")
+    return render_template("windows.html", s=load_settings(), msg=msg, err=err, autostart=winplat.autostart_get(),
+                           listen=LISTEN, home=winplat.HOME, data=os.path.dirname(CONFIG_DIR), edition=winplat.edition())
+
+
+@app.get("/settings/environments/state")
+def environments_state():
+    return {"ok": True, "environments": envs.all_views(), "current": session.get("env") or ""}
+
+
+def _envs_for_nav():
+    if not (g.get("user") and can("envs.view")):
+        return []
+    if "_envs_nav" not in g:
+        g._envs_nav = envs.all_views()
+    return g._envs_nav
+
+
+app.jinja_env.globals["ENVS"] = _envs_for_nav
+# Zahl am Seitenleisten-Punkt „Umgebungen“: nicht erreichbar, abgelehnt oder mit fehlgeschlagenen Änderungen (seit 1.60.0)
+app.jinja_env.globals["ENVS_ALERT"] = lambda: sum(1 for e in _envs_for_nav() if e["online"] is False or e["refused"] or e["failed"])
 
 
 @app.route("/settings/webhooks", methods=["GET", "POST"])
@@ -9138,6 +9458,7 @@ def _geoip_loop():
 
 
 monitor.init(sys.modules[__name__])
+envs.core = sys.modules[__name__]
 api.register(app, sys.modules[__name__])
 filemgr.register(app, sys.modules[__name__])
 sharelinks.register(app, sys.modules[__name__], filemgr)
@@ -9160,6 +9481,11 @@ def _tr_json(obj, depth=0):
 
 
 @app.after_request
+def _central_after(resp):
+    return envs.central_after(resp)
+
+
+@app.after_request
 def _bridge_after(resp):
     br = g.get("bridge")
     if br is not None:
@@ -9174,7 +9500,7 @@ def _bridge_after(resp):
 @app.after_request
 def _translate_json(resp):
     """Meldungen in JSON-Antworten (GUI-Aufrufe, REST-API) in die Sprache der Anfrage uebersetzen."""
-    if i18n.current() == i18n.SOURCE or resp.mimetype != "application/json" or resp.direct_passthrough:
+    if i18n.current() == i18n.SOURCE or resp.mimetype != "application/json" or resp.direct_passthrough or g.get("env_proxied"):
         return resp
     try:
         data = json.loads(resp.get_data())
@@ -9184,6 +9510,9 @@ def _translate_json(resp):
     if new != data:
         resp.set_data(json.dumps(new, ensure_ascii=False))
     return resp
+
+
+LISTEN = {"host": "", "port": 0}   # tatsaechliche Adresse (fuer das Tray-Symbol der Windows-Version)
 
 
 def main():
@@ -9226,10 +9555,20 @@ def main():
     threading.Thread(target=_update_loop, daemon=True).start()
     mqttbridge.start(sys.modules[__name__])
     bot.start(sys.modules[__name__])
+    envs.start()
+    if WINDOWS:
+        winplat.finish_after_start(VERSION)
     scheduler.start()
-    schedule_all()
+    if startup_mode() != "off":
+        STARTUP["hold"] = True   # Zeitplaene erst nach der Update-Pruefung (Einstellungen → Updates → Beim Programmstart)
+        threading.Thread(target=startup_gate, daemon=True, name="startup").start()
+    else:
+        STARTUP.update(state="done", started=time.strftime("%Y-%m-%d %H:%M:%S"), finished=time.strftime("%Y-%m-%d %H:%M:%S"))
+        schedule_all()
     from waitress import serve
-    port = int(os.environ.get("PORT", "8080"))
+    port = int(os.environ.get("PORT") or (load_settings().get("win_port") if WINDOWS else "") or "8080")
+    host = os.environ.get("HOST") or ("127.0.0.1" if WINDOWS and not load_settings().get("win_listen_lan") else "0.0.0.0")
+    LISTEN.update(host=host, port=port)
     print(f"MirrorSync {VERSION} laeuft auf Port {port} (Zeitzone {TZ})", flush=True)
     bootstrap_users()
     if not store.load():
@@ -9247,9 +9586,12 @@ def main():
                 pass
         os._exit(0)
 
-    signal.signal(signal.SIGTERM, _on_term)
+    try:
+        signal.signal(signal.SIGTERM, _on_term)
+    except ValueError:   # Windows-Version: main() laeuft in einem Thread neben dem Tray-Symbol
+        pass
     # Proxy-Header durchreichen; ob sie gelten, entscheidet die Einstellung "Reverse-Proxy" (_client_ip)
-    serve(app, host="0.0.0.0", port=port, threads=8, clear_untrusted_proxy_headers=False)
+    serve(app, host=host, port=port, threads=8, clear_untrusted_proxy_headers=False)
 
 
 if __name__ == "__main__":

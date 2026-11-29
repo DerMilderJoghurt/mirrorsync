@@ -3,6 +3,72 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.0 – 2026-11-29
+**Windows-Version (neu): Installer oder portabel**
+- MirrorSync gibt es jetzt auch als **Windows-Programm**, in zwei Varianten. Python und **rclone.exe** sind jeweils
+  dabei. Die Oberfläche öffnet sich im Browser, unten rechts erscheint ein **Tray-Symbol** (Öffnen, Einstellungen,
+  Neu starten, Beenden).
+  - **Installer** `MirrorSync-1.60.0-windows-installer.exe`: **eine einzige exe**, die alles enthält. Sprache wählen
+    (Deutsch, Englisch, Spanisch, Französisch, Italienisch), Ordner bestätigen, fertig. Installiert wird **für alle
+    Benutzer** nach `C:\Program Files\MirrorSync` (Windows fragt nach Administratorrechten), mit **Startmenü-Eintrag**
+    (auch Konsole und Deinstallieren), auf Wunsch **Desktop-Symbol** und **Mit Windows starten** für alle Benutzer.
+    Am Ende „MirrorSync jetzt starten“.
+  - **Portabel** `MirrorSync-1.60.0-windows-portable.zip`: in einen beliebigen Ordner entpacken (z. B. `C:\MirrorSync`
+    oder ein USB-Stick) und **MirrorSync.exe** starten, nichts wird installiert. Die Daten liegen im Unterordner `data`
+    neben der exe.
+- Installiert: Einstellungen, Aufgaben und Logs liegen **für den ganzen PC** unter `C:\ProgramData\MirrorSync`; jeder
+  Benutzer sieht dieselben Aufgaben. MirrorSync läuft pro PC nur einmal: startet ein zweiter Benutzer es, öffnet sich
+  nur die Oberfläche der laufenden Instanz. Den Installer einer neueren Version erneut ausführen = aktualisieren; still
+  mit `/S`, Desktop-Symbol und Autostart bleiben dabei wie sie sind.
+- **Deinstallation** unter Windows-Einstellungen → Apps → MirrorSync: beendet MirrorSync, entfernt Programm,
+  Verknüpfungen und Autostart und fragt, ob auch die Daten gelöscht werden sollen (Standard: behalten).
+- Lokale Ordner als Laufwerkspfad (z. B. `C:/Users/…`), beim Durchsuchen erscheinen die Laufwerke.
+- Neue Seite **Einstellungen → Windows**: Variante (installiert, portabel), mit Windows starten, Browser beim Öffnen,
+  im Netzwerk erreichbar (Standard: nur dieser PC), Port.
+- **Selbst-Update** auch unter Windows: portabel lädt das ZIP des neuesten Releases und tauscht die Programmdateien,
+  installiert lädt den Installer und installiert ihn still (Windows fragt einmal nach Administratorrechten). Danach
+  startet MirrorSync neu, bei Fehler die alte Version. **Neustart** startet MirrorSync.exe neu.
+- Die Dateien sind nicht signiert: SmartScreen warnt beim ersten Start („Weitere Informationen“ → „Trotzdem ausführen“).
+
+**Umgebungen: weitere MirrorSync-Instanzen verwalten**
+- Diese Instanz wird zur **Zentrale** für weitere MirrorSync-Installationen (Docker oder Windows). Verwalten über den
+  neuen Punkt **Umgebungen** in der Seitenleiste (und der mobilen Leiste) oder unter **Einstellungen → Umgebungen**.
+  Umschalten in der Seitenleiste (**🌐 Umgebung**) oder in der Leiste oben, dann die komplette Oberfläche der Umgebung
+  bedienen. Eine **Zahl** am Punkt zeigt Umgebungen, die nicht erreichbar sind, abgelehnt haben oder fehlgeschlagene
+  Änderungen haben.
+- Anbindung per API-Key der anderen Instanz mit der neuen Option **„Eine Zentrale darf mit diesem Key die
+  Weboberfläche bedienen“**. Dort gelten die Rechte des Keys, ihr Audit-Log zeigt „Zentrale (Name, Benutzer)“.
+- **Nicht erreichbar?** Die Zentrale zeigt die zuletzt geladenen Seiten („Stand vom …“) und **merkt Änderungen vor**.
+  Sie werden beim nächsten Kontakt automatisch in der richtigen Reihenfolge übertragen (Prüfung jede Minute).
+  Starten, Testen und Durchsuchen gehen nur mit Verbindung.
+- Pro Umgebung: Zustand, Version, **ausstehende** und **fehlgeschlagene** Änderungen mit der Meldung der Umgebung,
+  **↻ Synchronisieren**, **Bearbeiten**, **Erneut versuchen**, **Verwerfen**, **Entfernen**.
+- Neue Rechte `envs.view` (ansehen, umschalten) und `envs.manage` (verwalten).
+
+**Beim Programmstart erst Updates**
+- Einstellungen → Updates → **Beim Programmstart**: **Aufgaben sofort starten**, **Erst nach Updates suchen**
+  (Standard) oder **Erst Updates suchen und installieren**. Die Zeitpläne starten erst nach der Prüfung, beim
+  Installieren nach dem Neustart mit der neuen Version. Maximale Wartezeit einstellbar (30 bis 1800 Sekunden).
+- Schlägt ein Update fehl, starten die Aufgaben mit der bisherigen Version; dieselbe Version wird 6 Stunden nicht
+  erneut versucht. Hinweis oben auf jeder Seite, solange die Prüfung läuft.
+
+**Behoben**
+- Adressfelder (`type=url`, `search`, `tel`) waren weiße Standard-Eingabefelder und passen jetzt zum Design.
+
+**API und MCP**
+- Neue Tools: `list_environments`, `get_environment`, `create_environment`, `update_environment`,
+  `delete_environment`, `sync_environment`, `discard_environment_changes`, `retry_environment_changes`,
+  `call_environment` (REST-Aufruf an eine Umgebung, offline vorgemerkt), `get_startup_check`, `update_startup_check`,
+  `get_windows_settings` (mit `edition`), `update_windows_settings` (nur Windows).
+- API-Keys: neues Feld `central`. `status` liefert `platform` (docker, windows, linux) und `windows_edition`.
+
+**Build und Release**
+- `windows/build_windows.py` baut beide Windows-Varianten (auch unter Linux; Installer mit NSIS:
+  `windows/installer.nsi`, `apt install nsis`; `--no-installer` = nur ZIP). `windows/github/windows.yml` ist ein
+  fertiger GitHub-Workflow, der beide Dateien an jedes Release hängt.
+- **Neue Dateinamen im Release**, der Zweck steht im Namen: `MirrorSync-1.60.0-docker.zip`,
+  `MirrorSync-1.60.0-android.apk`, `MirrorSync-1.60.0-windows-installer.exe`, `MirrorSync-1.60.0-windows-portable.zip`.
+
 ## 1.59.0 – 2026-11-28
 **Mehrere Ziele (Ausbau von 1.58.0)**
 - Weitere Ziele werden jetzt mit **＋ Ziel hinzufügen** angelegt, jedes mit **Durchsuchen** wie bei Quelle und Ziel

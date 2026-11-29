@@ -1,0 +1,33 @@
+name: Windows package
+
+# Builds the Windows version in two variants (portable MirrorSync-<version>-windows-portable.zip and the installer
+# MirrorSync-<version>-windows-installer.exe: MirrorSync.exe with tray icon, own Python, rclone.exe) on Linux with
+# windows/build_windows.py. Called by docker.yml (the release job attaches both files) or by hand.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install zig (C compiler for the starter exe)
+        run: pip install ziglang==0.17.1
+      - name: Install NSIS (installer)
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Build
+        run: python windows/build_windows.py --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mirrorsync-windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          retention-days: 30

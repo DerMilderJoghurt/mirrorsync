@@ -1,0 +1,42 @@
+MirrorSync für Windows
+======================
+
+Es gibt zwei Varianten:
+- Installer  MirrorSync-<Version>-windows-installer.exe  eine Datei, installiert MirrorSync
+- Portabel   MirrorSync-<Version>-windows-portable.zip        Ordner entpacken und starten, nichts wird installiert
+
+Installer
+1. MirrorSync-<Version>-windows-installer.exe doppelklicken, Sprache wählen, Weiter.
+   Installiert wird für alle Benutzer nach C:\Program Files\MirrorSync (Windows fragt nach Adminrechten),
+   mit Startmenü-Eintrag, auf Wunsch Desktop-Symbol und "Mit Windows starten".
+2. Am Ende "MirrorSync jetzt starten". Die Oberfläche öffnet sich im Browser (http://localhost:8080).
+   Beim ersten Aufruf legst du den Admin an.
+3. Daten (Einstellungen, Aufgaben, Logs) liegen für den ganzen PC unter C:\ProgramData\MirrorSync,
+   jeder Benutzer sieht dieselben Aufgaben. Daten einer früheren Testversion (%LOCALAPPDATA%\MirrorSync) werden beim ersten Start einmalig übernommen.
+4. Den Installer einer neueren Version einfach erneut ausführen = aktualisieren (die Daten bleiben).
+5. Deinstallieren: Windows-Einstellungen -> Apps -> MirrorSync (oder Startmenü -> MirrorSync deinstallieren).
+   Dabei wird gefragt, ob auch die Daten gelöscht werden sollen.
+
+Portabel
+1. Den Ordner "MirrorSync" an einen beschreibbaren Ort entpacken, z. B. C:\MirrorSync oder einen USB-Stick
+   (nicht nach C:\Programme, sonst kann sich MirrorSync nicht selbst aktualisieren).
+2. MirrorSync.exe doppelklicken. Die Oberfläche öffnet sich im Browser (http://localhost:8080).
+3. Daten liegen im Unterordner "data" neben MirrorSync.exe (die Datei portable.txt sorgt dafür).
+   Beim ersten Start werden die Einstellungen einer früheren Testversion einmalig übernommen (Kopie).
+
+Für beide
+- Unten rechts im Infobereich erscheint das MirrorSync-Symbol: Rechtsklick für Öffnen, Neu starten, Beenden.
+- Windows SmartScreen meldet beim ersten Start "Der Computer wurde durch Windows geschützt", weil die Dateien
+  nicht signiert sind. "Weitere Informationen" -> "Trotzdem ausführen".
+- Mit Windows starten, im Netzwerk erreichbar und Port: Einstellungen -> Windows (dort steht auch die Variante).
+- Zeitpläne laufen nur, solange MirrorSync geöffnet ist (Symbol im Infobereich).
+- Lokale Ordner gibst du als Laufwerkspfad an, z. B. C:/Users/Name/Bilder oder D:/Backup
+  (beim Durchsuchen erscheinen die Laufwerke). Netzlaufwerke besser als Speicherort (SMB) anlegen.
+- Updates: Einstellungen -> Updates. MirrorSync lädt das Windows-Paket von GitHub, tauscht die Programmdateien
+  und startet neu. Unter "Beim Programmstart" lässt sich einstellen, dass zuerst nach Updates gesucht
+  (und installiert) wird und die Aufgaben erst danach starten.
+- Fehlersuche: MirrorSync-Konsole.cmd (Startmenü: "MirrorSync (Konsole, Fehlersuche)") startet mit sichtbarer
+  Ausgabe. Log: <Daten>\logs\mirrorsync.log
+- Diese Instanz von einer Zentrale (z. B. MirrorSync im Docker) verwalten lassen: hier unter Einstellungen -> API
+  einen Key mit "Zentrale darf die Weboberfläche bedienen" anlegen, unter Einstellungen -> Windows
+  "Im Netzwerk erreichbar" einschalten und in der Zentrale unter Umgebungen eintragen.

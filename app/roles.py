@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import sys
 import threading
 
 # Bereich -> [(Recht, Bezeichnung)]. Die Reihenfolge bestimmt die Anzeige im Rollen-Editor.
@@ -31,7 +32,7 @@ PERM_GROUPS = [
         ("remotes.create", "anlegen"),
         ("remotes.edit", "bearbeiten und neu anmelden"),
         ("remotes.delete", "entfernen"),
-        ("local.paths", "lokale Ordner (/data) in Aufgaben verwenden"),
+        ("local.paths", "lokale Ordner (/data, in der Windows-Version die Laufwerke) in Aufgaben verwenden"),
     ]),
     ("Dateimanager", [
         ("files.view", "Dateien ansehen (durchsuchen, Größen, Berechtigungen, herunterladen)"),
@@ -54,12 +55,16 @@ PERM_GROUPS = [
         ("system.access", "Zugriff nach IP-Adresse und Land verwalten (Sperr- und Erlaubt-Listen)"),
         ("system.audit", "Audit-Log ansehen und exportieren"),
         ("system.api", "API-Keys verwalten (nur mit Rechten, die man selbst hat)"),
-        ("system.update", "MirrorSync aktualisieren (Selbst-Update über den Docker-Socket)"),
+        ("system.update", "MirrorSync aktualisieren (Selbst-Update über den Docker-Socket bzw. in der Windows-Version)"),
         ("system.restart", "MirrorSync neu starten (Container)"),
         ("system.monitor", "Health-Status (/health/jobs) und Prometheus-Metriken (/metrics) abrufen"),
         ("system.maintenance", "Wartungsmodus ein- und ausschalten (alle automatischen Starts auf einmal anhalten)"),
         ("system.webhooks", "Start-Webhooks verwalten (Aufgaben und Gruppen per Link ohne Anmeldung starten, z. B. aus Home Assistant oder n8n)"),
         ("system.bot", "Telegram- und Discord-Bot einrichten (Aufgaben per Chat starten und abfragen)"),
+    ]),
+    ("Umgebungen", [
+        ("envs.view", "auf andere MirrorSync-Instanzen (Umgebungen) umschalten und sie über diese Zentrale bedienen (dort gelten die Rechte des API-Keys)"),
+        ("envs.manage", "Umgebungen hinzufügen, ändern und entfernen, ausstehende Änderungen übertragen oder verwerfen"),
     ]),
 ]
 ALL_PERMS = [p for _, perms in PERM_GROUPS for p, _ in perms]
@@ -73,7 +78,7 @@ IMPLIES = {
     "remotes.test": ["remotes.view"], "remotes.browse": ["remotes.view"], "remotes.create": ["remotes.view"],
     "remotes.edit": ["remotes.view"], "remotes.delete": ["remotes.view"],
     "files.edit": ["files.view"], "files.delete": ["files.view"], "files.share": ["files.view"],
-    "notify.edit": ["notify.view"], "users.manage": ["users.view"], "roles.manage": ["users.view"], "groups.manage": ["users.view"],
+    "notify.edit": ["notify.view"], "envs.manage": ["envs.view"], "users.manage": ["users.view"], "roles.manage": ["users.view"], "groups.manage": ["users.view"],
 }
 
 DEFAULT_ROLES = {
@@ -239,6 +244,8 @@ class Access:
         """Darf dieser Pfad (remote:pfad oder lokaler Pfad) benutzt werden?"""
         path = (path or "").strip()
         m = re.match(r"^([A-Za-z0-9_.\- ]+):", path)
+        if m and sys.platform == "win32" and len(m.group(1)) == 1:   # Windows: C:/... ist ein Laufwerk (seit 1.60.0)
+            return self.has("local.paths")
         if m and not path.startswith("/"):
             return self.remote_ok(m.group(1))
         return self.has("local.paths")

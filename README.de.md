@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1-Spiegelung mit Web-GUI und Zeitplänen
 
-Version **1.59.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
+Version **1.60.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
 
 Ein Docker-Container, der Ordner **einweg 1:1 spiegelt** (wie FreeFileSync „Spiegeln"):
 Das Ziel wird exakt wie die Quelle, inklusive Löschungen. Als Sync-Motor dient
@@ -57,6 +57,8 @@ Dann `http://<docker-host>:8080` öffnen und den ersten Admin anlegen.
 - **Versionierung**: gelöschte/überschriebene Dateien landen in `<ziel>.versions/<datum>`, optional nur die
   letzten N Versionen bzw. höchstens X Tage behalten (Ältere werden nach jedem Lauf entfernt)
 - **Lösch-Schutz**: Lauf bricht ab, wenn mehr als N Dateien gelöscht würden
+- **Windows-Version** (seit 1.60.0): als Installer für alle Benutzer oder portabel, mit rclone, Tray-Symbol und Selbst-Update, siehe [Windows](#windows-seit-1600)
+- **Umgebungen** (seit 1.60.0): weitere MirrorSync-Instanzen (Docker oder Windows) von einer Zentrale aus bedienen, Änderungen offline vormerken
 - **Aufgaben-Gruppen, Start-Webhooks, Telegram- und Discord-Bot** (seit 1.59.0): mehrere Aufgaben mit einem Klick, aus Home Assistant/n8n per Link oder per Chat starten
 - **Mehrere Ziele einzeln steuern** (seit 1.59.0): an/aus, eigene Filter, Reihenfolge per Ziehen, gleichzeitig oder nacheinander, nur fehlgeschlagene Ziele neu starten; **Speicherverlauf** je Ziel als Diagramm
 - **Wochenansicht** der Zeitpläne zum Verschieben per Ziehen, **Lösch-Vorschau** vor dem Speichern, **Einrichtungs-Assistent**, planbarer **Wiederherstellungs-Test** und **Sicherung nach jeder Änderung** (auch auf ein Ziel)
@@ -89,7 +91,7 @@ Geänderte Dateien werden komplett neu übertragen (kein Delta wie bei rsync).
 
 ## Installation
 Das fertige Image liegt in der GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.59.0` (feste Version),
+(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.60.0` (feste Version),
 `1.40` (neuester Patch dieser Version). Das Image wird nur veröffentlicht, wenn sich die Versionsnummer ändert.
 Update-Prüfer wie Dockhand oder Watchtower melden deshalb nur dann ein Update, wenn es wirklich eine neue Version gibt.
 
@@ -315,6 +317,25 @@ In der Aufgabe unter **Prüfen und schützen**:
   erst, wenn auch der letzte Versuch scheitert.
 - **`.nosync`**: Liegt in einem Ordner der Quelle eine Datei `.nosync`, wird er übersprungen; im Ziel bleibt er
   unberührt (bei neuen Aufgaben an).
+
+## Neu in 1.60.0
+- **Windows-Version** in zwei Varianten, siehe [Windows](#windows-seit-1600): **Installer**
+  `MirrorSync-<Version>-windows-installer.exe` (eine einzige Datei, installiert für alle Benutzer nach
+  `C:\Program Files\MirrorSync`, Startmenü, optional Desktop-Symbol und Autostart, Deinstallation unter
+  Windows-Einstellungen → Apps, Daten für den ganzen PC unter `C:\ProgramData\MirrorSync`) oder **portabel**
+  `MirrorSync-<Version>-windows-portable.zip` (Ordner entpacken, Daten im Unterordner `data`).
+- **Umgebungen** (Seitenleiste → Umgebungen oder Einstellungen → Umgebungen): diese Instanz wird zur Zentrale für
+  weitere MirrorSync-Installationen (Docker oder Windows). In der anderen Instanz einen API-Key mit der Option „Eine
+  Zentrale darf mit diesem Key die Weboberfläche bedienen“ anlegen, in der Zentrale Name, Adresse und Key eintragen.
+  Umschalten in der Seitenleiste. Ist eine Umgebung nicht erreichbar, zeigt die Zentrale die zuletzt geladenen Seiten
+  und merkt Änderungen vor; sie werden beim nächsten Kontakt automatisch übertragen. Rechte `envs.view`, `envs.manage`.
+- **Beim Programmstart** (Einstellungen → Updates): Aufgaben sofort starten, erst nach Updates suchen oder erst Updates
+  installieren; die Zeitpläne starten danach.
+- API/MCP: `list_environments`, `get_environment`, `create_environment`, `update_environment`, `delete_environment`,
+  `sync_environment`, `discard_environment_changes`, `retry_environment_changes`, `call_environment`,
+  `get_startup_check`, `update_startup_check`, `get_windows_settings`, `update_windows_settings`.
+- Die Release-Dateien sagen jetzt, wofür sie sind: `MirrorSync-<Version>-docker.zip`, `-android.apk`,
+  `-windows-installer.exe`, `-windows-portable.zip`.
 
 ## Neu in 1.59.0
 - **Mehrere Ziele**: ＋ Ziel hinzufügen mit Durchsuchen, pro Ziel an/aus, „Quellordner selbst mitkopieren“, eigene Filter,
@@ -1218,12 +1239,31 @@ MirrorSync kann sich selbst aktualisieren, wenn du den Docker-Socket in den Cont
 - **API/MCP:** `GET /api/v1/update/self` (`get_self_update`), `POST /api/v1/update/apply` (`self_update`),
   `PATCH /api/v1/settings/update` mit `selfupdate_auto` und `selfupdate_time` (`update_update_settings`).
 
+## Windows (seit 1.60.0)
+MirrorSync läuft auch direkt unter Windows 10/11 (64 Bit), ohne Docker. Python und `rclone.exe` sind dabei. Die
+Oberfläche öffnet sich im Browser, ein Symbol unten rechts bietet Öffnen, Einstellungen, Neu starten und Beenden. Beide
+Dateien liegen im [neuesten Release](https://github.com/DerMilderJoghurt/mirrorsync/releases/latest):
+
+- **Installer** `MirrorSync-<Version>-windows-installer.exe`: Doppelklick, Sprache wählen, fertig. Installiert für
+  alle Benutzer nach `C:\Program Files\MirrorSync` (Windows fragt nach Adminrechten), mit Startmenü-Eintrag und auf
+  Wunsch Desktop-Symbol und „Mit Windows starten“. Einstellungen, Aufgaben und Logs liegen für den ganzen PC unter
+  `C:\ProgramData\MirrorSync`; MirrorSync läuft pro PC einmal. Einen neueren Installer ausführen = aktualisieren (still
+  mit `/S`). Deinstallieren unter Windows-Einstellungen → Apps (fragt, ob auch die Daten gelöscht werden sollen).
+- **Portabel** `MirrorSync-<Version>-windows-portable.zip`: in einen beschreibbaren Ordner entpacken (nicht unter
+  `C:\Program Files`), z. B. `C:\MirrorSync` oder ein USB-Stick, und `MirrorSync.exe` starten. Die Daten liegen im
+  Unterordner `data`.
+
+Einstellungen → Windows: mit Windows starten, im Netzwerk erreichbar (Standard: nur dieser PC), Port. Updates gehen in
+beiden Varianten aus MirrorSync heraus. Die Dateien sind nicht signiert, SmartScreen warnt beim ersten Start („Weitere
+Informationen“ → „Trotzdem ausführen“). Selbst bauen (auch unter Linux): `pip install ziglang`, NSIS installieren
+(`apt install nsis`), dann `python windows/build_windows.py`.
+
 ## Android-App (seit 1.40.0)
 Im GitHub-Repo liegt unter `android/` eine kleine Android-App (ab Android 7): die MirrorSync-Weboberfläche ohne
 Browserleiste, mit eigenem Symbol und Benachrichtigungen. Weil sie die normale Weboberfläche zeigt, ist jede neue
 MirrorSync-Funktion sofort in der App.
 
-- **Installieren:** `mirrorsync-<version>.apk` aus dem [neuesten Release](https://github.com/DerMilderJoghurt/mirrorsync/releases/latest)
+- **Installieren:** `MirrorSync-<Version>-android.apk` aus dem [neuesten Release](https://github.com/DerMilderJoghurt/mirrorsync/releases/latest)
   auf dem Handy laden und öffnen (einmalig „Unbekannte Apps installieren“ für Browser oder Dateimanager erlauben).
   Updates: neuere APK einfach drüber installieren, Einstellungen und Anmeldung bleiben.
 - **Erster Start:** die Adresse eingeben, die du auch im Browser nutzt, z. B. `https://sync.example.com` oder

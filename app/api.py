@@ -68,12 +68,12 @@ def unseal(blob):
         return None
 
 
-def create_key(name, role, expires="", ips=None, by="", lang=""):
+def create_key(name, role, expires="", ips=None, by="", lang="", central=False):
     kid = secrets.token_hex(4)
     token = f"{PREFIX}{kid}_{secrets.token_urlsafe(32)}"
     entry = {"name": name, "role": role, "hash": _hash(token), "enc": seal(token), "expires": expires, "ips": ips or [],
              "created": time.strftime("%Y-%m-%d %H:%M"), "created_by": by, "last_used": "", "last_ip": "",
-             "uses": 0, "revoked": False, "lang": lang if core.i18n.valid(lang or "") else ""}
+             "uses": 0, "revoked": False, "lang": lang if core.i18n.valid(lang or "") else "", "central": bool(central)}
     core.DB.put("apikey", kid, entry)
     return kid, token, entry
 
@@ -186,8 +186,9 @@ def key_lang(k):
     return "en" if o is None else (o or core.i18n.default_lang)
 
 
-def authenticate():
-    """before_request fuer /api/v1 und /mcp. Setzt g.user, g.role, g.access."""
+def authenticate(central=False):
+    """before_request fuer /api/v1 und /mcp. Setzt g.user, g.role, g.access.
+    central=True: Anfrage einer Zentrale an die Weboberflaeche (seit 1.60.0), ohne Anfragen-Limit, nur Header-Key."""
     # Sprache der Antworttexte: ?lang=xx, sonst Accept-Language, sonst Sprache des Keys/Benutzers, sonst Englisch
     want = request.args.get("lang", "")
     explicit = want if core.i18n.valid(want) else ""
@@ -195,6 +196,8 @@ def authenticate():
     g.user_lang = explicit or header or "en"
     h = request.headers.get("Authorization", "")
     token = h[7:].strip() if h.lower().startswith("bearer ") else request.headers.get("X-API-Key", "").strip()
+    if not token and central:
+        return _deny(401, core.i18n.t("API-Key fehlt. Header: Authorization: Bearer msk_…"))
     if not token:
         # Swagger-UI im Browser: angemeldete GUI-Sitzung genuegt (nicht fuer MCP)
         name, u = core.current_user()
@@ -226,7 +229,7 @@ def authenticate():
     if not role:
         return _deny(403, core.i18n.t("Die Rolle dieses API-Keys gibt es nicht mehr."))
     with _rate_lock:
-        w = _rate.setdefault(kid, [time.time(), 0])
+        w = _rate.setdefault(kid, [time.time(), 0]) if not (central and k.get("central")) else [time.time(), 0]
         if time.time() - w[0] > 60:
             w[0], w[1] = time.time(), 0
         w[1] += 1
@@ -427,7 +430,8 @@ def op_status():
             "failed": [{"id": jid, "name": j["name"], "last_run": j.get("last_run")} for jid, j in jobs.items()
                        if j.get("last_status") == "fehler"],
             "paused": [{"id": jid, "name": j["name"]} for jid, j in jobs.items() if core.is_paused(j)],
-            "key": g.user, "permissions": sorted(g.access.perms), "update": core.update_status()}
+            "key": g.user, "permissions": sorted(g.access.perms), "update": core.update_status(),
+            "platform": core.PLATFORM, "windows_edition": core.winplat.edition() if core.WINDOWS else None, "central_gui": bool((core.DB.get("apikey", g.get("api_key") or "") or {}).get("central"))}
 
 
 def op_jobs():
@@ -752,7 +756,10 @@ def mcp_handle(msg):
                 "create_share_link, geplante Läufe mit get_calendar, FreeFileSync-Import mit import_ffs.") + " " + core.i18n.translate(
                 "Aufgaben-Gruppen mit list_job_groups und run_job_group, nur fehlgeschlagene Ziele neu starten mit run_job_targets, "
                 "Lösch-Vorschau mit preview_deletions, Speicherverlauf mit get_storage_history, Start-Webhooks mit create_webhook, "
-                "Telegram- und Discord-Bot mit update_bot.")}}
+                "Telegram- und Discord-Bot mit update_bot.") + " " + core.i18n.translate(
+                "Weitere MirrorSync-Instanzen (Umgebungen) mit list_environments, REST-Aufrufe dorthin mit call_environment "
+                "(offline werden Änderungen vorgemerkt), ausstehende Änderungen mit sync_environment übertragen. Verhalten beim "
+                "Programmstart mit get_startup_check und update_startup_check.")}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": rid, "result": {}}
     if method == "tools/list":
@@ -1066,7 +1073,7 @@ def register(app, core_module):
             elif not err and exp and (not re.match(r"^\d{4}-\d{2}-\d{2}$", exp) or exp < datetime.date.today().isoformat()):
                 err = "Ablaufdatum ungültig oder in der Vergangenheit."
             if not err:
-                kid, token, entry = create_key(name, rid, exp, ips, g.user, f.get("lang", ""))
+                kid, token, entry = create_key(name, rid, exp, ips, g.user, f.get("lang", ""), bool(f.get("central")))
                 new = {"id": kid, "token": token, "name": name}
                 core.audit_add("api", "API-Key erstellt", name,
                                detail=f"Rolle {all_roles[rid]['name']}" + (f", gültig bis {exp}" if exp else "") +
@@ -1212,6 +1219,7 @@ def register(app, core_module):
             key.update(name=f.get("name", "").strip()[:60], role=f.get("role", ""), expires=f.get("expires", "").strip(),
                        disabled=f.get("active") == "0",
                        lang=f.get("lang", "") if core.i18n.valid(f.get("lang", "")) else "",
+                       central=bool(f.get("central")),
                        lock_from=f.get("lock_from", "").strip()[:16] if f.get("lock") else "",
                        lock_until=f.get("lock_until", "").strip()[:16] if f.get("lock") else "")
             try:
@@ -1246,7 +1254,7 @@ def register(app, core_module):
                 err = "Den API-Key, mit dem du gerade zugreifst, kannst du nicht deaktivieren, pausieren, zeitlich beschränken oder umstufen."
             if not err:
                 cur = core.DB.get("apikey", kid) or k
-                cur.update({x: key[x] for x in ("name", "role", "expires", "ips", "disabled", "lock_from", "lock_until", "windows", "lang")})
+                cur.update({x: key[x] for x in ("name", "role", "expires", "ips", "disabled", "lock_from", "lock_until", "windows", "lang", "central")})
                 core.DB.put("apikey", kid, cur)
                 if g.access.has("groups.manage") and f.get("grp_form"):
                     grs = core.load_groups()

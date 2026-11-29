@@ -6,6 +6,8 @@ Suchtreffer erscheinen nur, wenn der Benutzer das Recht hat, genau wie frueher d
 heisst: eines der Rechte genuegt.
 Seit 1.56.0 sind die Bereiche von "Allgemein" eigene Seiten unter Sicherheit, Wartung, Monitoring und Netzwerk.
 """
+import sys
+
 import i18n
 
 # Seiten: id -> (Bezeichnung, Adresse, Recht, Symbol)
@@ -28,6 +30,8 @@ PAGES = {
     "mqtt": ("MQTT (Home Assistant)", "/settings/mqtt", "system.settings", "📡"),
     "webhooks": ("Start-Webhooks", "/settings/webhooks", "system.webhooks", "🪝"),
     "bot": ("Telegram- und Discord-Bot", "/settings/bot", "system.bot", "🤖"),
+    "environments": ("Umgebungen", "/settings/environments", "envs.view", "🌐"),
+    "windows": ("Windows", "/settings/windows", "system.settings", "🪟"),
     "account": ("Mein Konto", "/account", None, "🪪"),
     "help": ("Hilfe", "/help", None, "❓"),
 }
@@ -39,7 +43,7 @@ GROUPS = [
     ("Wartung", ["maintenance", "updates", "restart", "logs"]),
     ("Monitoring", ["monitoring"]),
     ("Integrationen", ["mqtt", "webhooks", "bot"]),
-    ("Netzwerk", ["network"]),
+    ("Netzwerk", ["network", "environments", "windows"]),
     ("Persönlich", ["account", "help"]),
 ]
 
@@ -60,6 +64,11 @@ INDEX = [
     ("Wartungsmodus", "maintenance", "maint", "Pause alle Zeitpläne anhalten Wartung automatisch beenden"),
     ("MQTT für Home Assistant", "mqtt", "mqtt", "Broker Mosquitto Discovery Sensor Status Fortschritt"),
     ("Nach Updates suchen", "updates", "update", "neue Version prüfen Intervall GitHub Benachrichtigung"),
+    ("Beim Programmstart: erst Updates, dann Aufgaben", "updates", "startup", "Start Update installieren prüfen Aufgaben warten Neustart"),
+    ("Umgebungen (weitere MirrorSync-Instanzen)", "environments", "envs", "Zentrale Instanz Docker Windows exe verwalten offline ausstehend synchronisieren"),
+    ("Ausstehende Änderungen für Umgebungen", "environments", "envs", "offline Warteschlange vorgemerkt übertragen synchronisieren"),
+    ("Windows: mit Windows starten", "windows", "win", "Autostart Tray Anmeldung exe"),
+    ("Windows: im Netzwerk erreichbar", "windows", "win", "LAN Port Zugriff anderer Rechner Zentrale"),
     ("Selbst aktualisieren", "updates", "selfupdate", "Docker-Socket automatisch Update Image"),
     ("Update-Verlauf", "updates", "history", "Updates früher Versionen Ergebnis"),
     ("Alte Images löschen", "updates", "images", "prune Speicherplatz Docker"),
@@ -117,6 +126,15 @@ def _active(pid, path):
     return path == url or path.startswith(url + "/")
 
 
+# Seiten nur fuer eine Plattform (seit 1.60.0): Windows-Einstellungen nur in der Windows-Version
+PLATFORM_ONLY = {"windows": "win32"}
+
+
+def _shown(pid):
+    want = PLATFORM_ONLY.get(pid)
+    return not want or sys.platform == want
+
+
 def _allowed(perm, can, is_admin):
     if perm is None:
         return True
@@ -133,7 +151,7 @@ def nav(path, can, is_admin):
     for title, ids in GROUPS:
         items = [{"id": p, "label": i18n.t(PAGES[p][0]), "url": PAGES[p][1], "icon": PAGES[p][3],
                   "active": _active(p, path)}
-                 for p in ids if _allowed(PAGES[p][2], can, is_admin)]
+                 for p in ids if _shown(p) and _allowed(PAGES[p][2], can, is_admin)]
         if items:
             out.append({"title": i18n.t(title), "items": items})
     return out
@@ -145,13 +163,13 @@ def index(can, is_admin):
     for _title, ids in GROUPS:
         for p in ids:
             label, url, perm, icon = PAGES[p]
-            if not _allowed(perm, can, is_admin):
+            if not _shown(p) or not _allowed(perm, can, is_admin):
                 continue
             out.append({"label": i18n.t(label), "page": i18n.t(label), "url": url, "icon": icon,
                         "k": label})
     for label, p, anchor, kw in INDEX:
         plabel, url, perm, icon = PAGES[p]
-        if not _allowed(perm, can, is_admin):
+        if not _shown(p) or not _allowed(perm, can, is_admin):
             continue
         u = url + ("/log" if label == "Anmeldeverlauf" else "") + ("#" + anchor if anchor else "")
         tr = i18n.t(label)

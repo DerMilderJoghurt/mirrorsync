@@ -414,7 +414,15 @@ SECTIONS = [
         ("Selbst aktualisieren",
          "Mit Docker-Socket: Knopf „Jetzt aktualisieren“ oder automatisch einmal am Tag ab einer Uhrzeit, optional das "
          "alte Image danach löschen. **Alte MirrorSync-Images** listet und löscht übrige Images."),
-        ("Neustart", "Container sofort oder nach Zeitplan (Uhrzeit, Wochentage) neu starten, auf Wunsch auch während Aufgaben laufen."),
+        ("Beim Programmstart",
+         "Einstellungen → Updates → **Beim Programmstart**: **Aufgaben sofort starten**, **Erst nach Updates suchen** "
+         "(Standard) oder **Erst Updates suchen und installieren**. Die Zeitpläne starten erst nach der Prüfung, meist nach "
+         "wenigen Sekunden; mit Installieren spielt MirrorSync die neue Version ein, startet neu und erst danach laufen die "
+         "Aufgaben. Installieren braucht im Docker den eingebundenen Socket, in der Windows-Version einen beschreibbaren "
+         "Programmordner. Klappt ein Update nicht, laufen die Aufgaben nach der Wartezeit mit der bisherigen Version, und "
+         "dieselbe Version wird 6 Stunden lang nicht erneut versucht. Manuelle Starts gehen jederzeit."),
+        ("Neustart", "Container sofort oder nach Zeitplan (Uhrzeit, Wochentage) neu starten, auf Wunsch auch während Aufgaben laufen. "
+         "In der Windows-Version startet MirrorSync.exe neu."),
         ("Logs aufbewahren",
          "Läufe pro Aufgabe (Standard 50) und höchstens so lange (Standard 30 Tage, 0 = unbegrenzt). Dazu die "
          "Aufbewahrung des Audit-Logs in Tagen."),
@@ -593,6 +601,65 @@ SECTIONS = [
          "Im Discord Developer Portal eine Anwendung anlegen, Application ID, Public Key und Bot-Token eintragen, die "
          "erlaubten Nutzer-IDs angeben und **Befehl anmelden** klicken. Als Interactions Endpoint die angezeigte Adresse "
          "`/bot/discord` eintragen (braucht HTTPS von außen). Dann `/mirrorsync befehl:status` usw. Recht `system.bot`."),
+    ]),
+    ("envs", "🌐", "Umgebungen: weitere Instanzen verwalten", "/settings/environments", [
+        ("Was sind Umgebungen?",
+         "Eine MirrorSync-Instanz (z. B. im Docker) wird zur **Zentrale** für weitere Installationen, im Docker oder als "
+         "Windows-Version. Nach dem Umschalten (links in der Leiste unter **🌐 Umgebung** oder in der dunklen Leiste oben) "
+         "siehst und bedienst du die komplette Oberfläche der Umgebung: Aufgaben, Speicherorte, Einstellungen, Logs."),
+        ("Punkt „Umgebungen“ in der Seitenleiste",
+         "Links in der Seitenleiste führt **Umgebungen** direkt zur Übersicht: Zustand und Version jeder Umgebung, "
+         "**Öffnen**, **↻ Synchronisieren**, **Bearbeiten**, **Entfernen** und oben **＋ Umgebung hinzufügen**. Eine Zahl am "
+         "Punkt zeigt, wie viele Umgebungen nicht erreichbar sind oder fehlgeschlagene Änderungen haben. Dieselbe "
+         "Verwaltung gibt es weiter unter Einstellungen → Umgebungen. Sichtbar mit dem Recht `envs.view`."),
+        ("Umgebung hinzufügen",
+         "In der anderen Instanz unter Einstellungen → API einen Key erstellen, mit passender Rolle und dem Haken "
+         "**Zentrale darf die Weboberfläche über diesen Key bedienen**. In der Zentrale unter Einstellungen → Umgebungen "
+         "Name, Adresse (z. B. `http://192.168.1.20:8080`) und Key eintragen. In der Umgebung gelten die Rechte des Keys, "
+         "im Audit-Log dort steht „Zentrale (Name, Benutzer)“. Rechte in der Zentrale: `envs.view` zum Umschalten, "
+         "`envs.manage` zum Verwalten."),
+        ("Nicht erreichbar: Änderungen vormerken",
+         "Ist eine Umgebung aus (PC aus, VPN weg), zeigt die Zentrale die zuletzt geladenen Seiten mit dem Hinweis "
+         "„Stand vom …“. Speicherst du dort etwas, wird die Änderung **vorgemerkt** und beim nächsten Kontakt automatisch "
+         "in der richtigen Reihenfolge übertragen (die Zentrale prüft jede Minute). Aktionen, die nur jetzt Sinn haben "
+         "(Starten, Testen, Durchsuchen, Dateien), gehen erst wieder mit Verbindung."),
+        ("Ausstehende Änderungen",
+         "Unter Einstellungen → Umgebungen steht je Umgebung, wie viele Änderungen ausstehen. **↻ Synchronisieren** "
+         "überträgt sofort. Lehnt die Umgebung eine Änderung ab (z. B. ungültiger Wert), steht sie als fehlgeschlagen mit "
+         "der Meldung da: **Erneut** oder **Verwerfen**."),
+        ("Per API und MCP",
+         "`list_environments`, `sync_environment` und `call_environment` (REST-Aufruf an die Umgebung, z. B. `GET /jobs`; "
+         "offline werden Änderungen vorgemerkt).", "curl -X POST -H \"Authorization: Bearer msk_…\" -H \"Content-Type: application/json\" \\\n"
+         "  -d '{\"method\": \"GET\", \"path\": \"/jobs\"}' {base}/api/v1/environments/<id>/call"),
+    ]),
+    ("windows", "🪟", "Windows-Version", "/settings/windows", [
+        ("Zwei Varianten: Installer oder portabel",
+         "**Installer** `MirrorSync-<Version>-windows-installer.exe`: eine einzige Datei, die alles enthält. Doppelklick, "
+         "Sprache wählen, fertig. Installiert wird für alle Benutzer nach `C:\\Program Files\\MirrorSync` (mit Adminrechten), mit "
+         "Startmenü-Eintrag, auf Wunsch Desktop-Symbol und Autostart, und Deinstallation unter Windows-Einstellungen → Apps. "
+         "**Portabel** `MirrorSync-<Version>-windows-portable.zip`: in einen beliebigen Ordner entpacken (auch USB-Stick) und "
+         "**MirrorSync.exe** starten, nichts wird installiert. Welche Variante läuft, steht unter Einstellungen → Windows."),
+        ("Installieren",
+         "Die Oberfläche öffnet sich nach dem Start im Browser, unten rechts erscheint das Symbol (Rechtsklick: Öffnen, "
+         "Einstellungen, Neu starten, Beenden). Python und rclone sind dabei. Die Dateien sind nicht signiert: SmartScreen "
+         "meldet sich beim ersten Start („Weitere Informationen“ → „Trotzdem ausführen“). Den portablen Ordner nicht unter "
+         "„Programme“ ablegen, sonst kann sich MirrorSync nicht selbst aktualisieren. Ein erneutes Ausführen des Installers "
+         "aktualisiert die Installation, die Daten bleiben."),
+        ("Daten und lokale Ordner",
+         "Installiert: Einstellungen, Aufgaben und Logs liegen für den ganzen PC unter `C:\\ProgramData\\MirrorSync`, jeder "
+         "Benutzer sieht dieselben Aufgaben (beim Deinstallieren fragt MirrorSync, ob sie gelöscht werden sollen). Portabel: im Unterordner `data` neben "
+         "MirrorSync.exe. Beim ersten Start übernehmen beide Varianten einmalig die Einstellungen einer früheren Testinstallation unter `%LOCALAPPDATA%\\MirrorSync` "
+         "(Kopie, das Original bleibt). Lokale Ordner "
+         "gibst du als Laufwerkspfad an, z. B. `C:/Users/Name/Bilder`; beim Durchsuchen erscheinen die Laufwerke "
+         "(Recht `local.paths`)."),
+        ("Einstellungen → Windows",
+         "**Mit Windows starten** (bei der Anmeldung, nur als Symbol), **Browser beim Öffnen**, **Im Netzwerk erreichbar** "
+         "(ab Werk nur am eigenen PC, nötig für eine Zentrale) und **Port** (Standard 8080). Zeitpläne laufen nur, solange "
+         "MirrorSync geöffnet ist."),
+        ("Updates",
+         "**Jetzt aktualisieren** lädt das Windows-Paket des neuesten Releases, beendet MirrorSync, tauscht die "
+         "Programmdateien und startet neu; die Daten bleiben. Klappt das nicht, startet die bisherige Version. Die "
+         "installierte Variante lädt dafür den Installer und installiert ihn still, Windows fragt dabei nach Adminrechten."),
     ]),
     ("monitor", "📈", "Überwachung mit Uptime Kuma und Home Assistant", "/settings/monitoring", [
         ("Health-Check /health/jobs",
