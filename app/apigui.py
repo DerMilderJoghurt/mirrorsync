@@ -3007,7 +3007,8 @@ def a_update_startup(a):
 
 @action("get_windows_settings", "GET", "/settings/windows", "system.settings", "Einstellungen",
         "Nur Windows-Version: autostart (mit Windows starten), listen_lan (im Netzwerk erreichbar), port, open_browser, "
-        "home (Programmordner), data (Datenordner), listen (aktuelle Adresse), edition (installed = per Setup installiert, "
+        "home (Programmordner), data (Datenordner), listen (aktuelle Adresse), urls (Adressen mit den IP-Adressen des PCs, "
+        "scope local = an diesem PC, lan = im Netzwerk), edition (installed = per Setup installiert, "
         "portable = ZIP mit Daten im Unterordner data, folder = Ordner ohne Markierung, Daten unter %LOCALAPPDATA%).", ro=True)
 def a_get_windows(a):
     if not core.WINDOWS:
@@ -3015,11 +3016,13 @@ def a_get_windows(a):
     s = core.load_settings()
     return {"autostart": core.winplat.autostart_get(), "listen_lan": bool(s.get("win_listen_lan")), "port": int(s.get("win_port") or 8080),
             "open_browser": bool(s.get("win_open_browser", True)), "home": core.winplat.HOME,
-            "data": os.path.dirname(core.CONFIG_DIR), "listen": core.LISTEN, "edition": core.winplat.edition()}
+            "data": os.path.dirname(core.CONFIG_DIR), "listen": core.LISTEN, "urls": core.listen_urls(),
+            "edition": core.winplat.edition()}
 
 
 @action("update_windows_settings", "PATCH", "/settings/windows", "system.settings", "Einstellungen",
-        "Nur Windows-Version: autostart, listen_lan, port, open_browser ändern (Netzwerk und Port gelten nach einem Neustart).",
+        "Nur Windows-Version: autostart, listen_lan, port, open_browser ändern (Netzwerk und Port gelten ohne Neustart, "
+        "kurz nach der Antwort; danach ist MirrorSync unter der neuen Adresse erreichbar).",
         {"autostart": S(BOOL), "listen_lan": S(BOOL), "port": S(INT), "open_browser": S(BOOL)})
 def a_update_windows(a):
     if not core.WINDOWS:

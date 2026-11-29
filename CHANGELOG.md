@@ -3,6 +3,18 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.1 – 2026-11-29
+**Fixed (Windows)**
+- **Restart** (tray icon and web interface) failed in both Windows variants with the message “The file "\\" could not
+  be found”. MirrorSync now restarts itself directly; the new instance waits until the old one has exited.
+- **Reachable on the network** and **Port** now apply right after saving, without restarting MirrorSync. The page then
+  reloads at the new address. If the new port is in use, MirrorSync keeps running on the previous one and shows a message.
+- **Reachable at** now shows the real addresses instead of `http://0.0.0.0:8080`: `http://localhost:8080` and, on the
+  network, every IP address of the PC (e.g. `http://192.168.1.20:8080`), clickable and copyable. When set to “this PC
+  only”, it shows the address it would have on the network. The network address is also in the tray icon tooltip.
+- API and MCP: `get_windows_settings` additionally returns `urls` (addresses with `scope` local or lan),
+  `update_windows_settings` switches network and port without a restart. Help (Windows) updated.
+
 ## 1.60.0 – 2026-11-29
 **Windows version (new): installer or portable**
 - MirrorSync is now also available as a **Windows program**, in two variants. Python and **rclone.exe** are included in

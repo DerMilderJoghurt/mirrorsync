@@ -78,6 +78,11 @@ def _message(text):
 def main():
     if not CONSOLE:
         _logfile()
+    if "--wait-pid" in sys.argv:   # Neustart: erst warten, bis die alte Instanz beendet ist (seit 1.60.1)
+        try:
+            winplat.wait_for_pid(int(sys.argv[sys.argv.index("--wait-pid") + 1]))
+        except (IndexError, ValueError):
+            pass
     if not _single_instance():
         webbrowser.open(_url())   # laeuft schon: nur die Oberflaeche oeffnen
         return
@@ -113,11 +118,14 @@ def main():
         _message(f"MirrorSync konnte nicht starten: {err[0] if err else 'keine Antwort'}\n\nLog: "
                  f"{os.path.join(os.environ['LOG_DIR'], 'mirrorsync.log')}")
         os._exit(1)
-    try:
-        with open(LISTEN_FILE, "w", encoding="utf-8") as f:
-            json.dump({"port": core.LISTEN["port"], "host": core.LISTEN["host"], "pid": os.getpid()}, f)
-    except OSError:
-        pass
+    def _save_listen(host, port):
+        try:
+            with open(LISTEN_FILE, "w", encoding="utf-8") as f:
+                json.dump({"port": port, "host": host, "pid": os.getpid()}, f)
+        except OSError:
+            pass
+    _save_listen(core.LISTEN["host"], core.LISTEN["port"])
+    core.LISTEN_HOOKS.append(_save_listen)   # nach dem Umstellen von Netzwerk/Port ohne Neustart (seit 1.60.1)
     after_update = "--after-update" in sys.argv
     if not AUTOSTART and (core.load_settings().get("win_open_browser", True) or after_update) and "--no-browser" not in sys.argv:
         webbrowser.open(url)
@@ -174,14 +182,28 @@ def tray(core, url):
         core.audit_add("system", "Beendet", f"v{core.VERSION}", detail=t("über das Tray-Symbol"), user="Windows")
         _quit(core, icon)
 
+    def cur_url():
+        return f"http://localhost:{core.LISTEN.get('port') or 8080}/"
+
+    def title():
+        lan = [u["url"] for u in core.listen_urls() if u["scope"] == "lan"]
+        return f"MirrorSync v{core.VERSION}" + (f" – {lan[0]}" if lan else "")
+
     menu = pystray.Menu(
-        pystray.MenuItem(t("Öffnen"), lambda icon, item: webbrowser.open(url), default=True),
-        pystray.MenuItem(t("Einstellungen"), lambda icon, item: webbrowser.open(url + "settings/windows")),
+        pystray.MenuItem(t("Öffnen"), lambda icon, item: webbrowser.open(cur_url()), default=True),
+        pystray.MenuItem(t("Einstellungen"), lambda icon, item: webbrowser.open(cur_url() + "settings/windows")),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(t("Neu starten"), restart),
         pystray.MenuItem(t("Beenden"), quit_),
     )
-    icon = pystray.Icon("MirrorSync", img, f"MirrorSync v{core.VERSION}", menu)
+    icon = pystray.Icon("MirrorSync", img, title(), menu)
+
+    def _retitle(_host, _port):
+        try:
+            icon.title = title()
+        except Exception:  # noqa: BLE001
+            pass
+    core.LISTEN_HOOKS.append(_retitle)
     icon.run()
 
 

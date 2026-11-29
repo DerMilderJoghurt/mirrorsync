@@ -8528,7 +8528,6 @@ def windows_settings():
         if not port.isdigit() or not 1 <= int(port) <= 65535:
             err = "Port: 1 bis 65535."
         else:
-            restart_needed = bool(request.form.get("win_listen_lan")) != bool(s.get("win_listen_lan")) or port != str(s.get("win_port") or "8080")
             s.update(win_listen_lan=bool(request.form.get("win_listen_lan")), win_port=str(int(port)),
                      win_open_browser=bool(request.form.get("win_open_browser")))
             save_settings(s)
@@ -8537,9 +8536,27 @@ def windows_settings():
                 err = ("Den Autostart für alle Benutzer hat der Installer eingerichtet. Ausschalten: Installer erneut "
                        "ausführen und den Haken „Mit Windows starten“ entfernen, oder MirrorSync als Administrator starten."
                        if winplat.autostart_machine() else "Autostart konnte nicht geändert werden.")
-            msg = "Gespeichert." + (" " + i18n.t("Netzwerk und Port gelten nach einem Neustart (Einstellungen → Neustart).") if restart_needed else "")
-    return render_template("windows.html", s=load_settings(), msg=msg, err=err, autostart=winplat.autostart_get(),
-                           listen=LISTEN, home=winplat.HOME, data=os.path.dirname(CONFIG_DIR), edition=winplat.edition())
+            msg = "Gespeichert."
+            want_host, want_port = listen_wanted()
+            if want_port != LISTEN.get("port") and not port_free(want_host, want_port):
+                err = i18n.t("Port {0} ist schon belegt. MirrorSync läuft weiter auf Port {1}.", want_port, LISTEN.get("port"))
+                s.update(win_port=str(LISTEN.get("port")))
+                save_settings(s)
+                want_host, want_port = listen_wanted()
+            if (want_host, want_port) != (LISTEN.get("host"), LISTEN.get("port")):
+                # Webserver nach der Antwort umstellen, ohne MirrorSync neu zu starten (seit 1.60.1)
+                moving = {"port": want_port, "lan": want_host != "127.0.0.1"}
+                threading.Timer(0.8, http_rebind, args=(want_host, want_port)).start()
+                msg = i18n.t("Gespeichert. MirrorSync ist gleich unter der neuen Adresse erreichbar, die Seite lädt dann neu.")
+                return render_template("windows.html", s=load_settings(), msg=msg, err=err, autostart=winplat.autostart_get(),
+                                       listen={"host": want_host, "port": want_port}, home=winplat.HOME,
+                                       data=os.path.dirname(CONFIG_DIR), edition=winplat.edition(), moving=moving,
+                                       urls=listen_urls(want_host, want_port), lan_hint=winplat.local_ips())
+    if not err and HTTP.get("error"):
+        err, HTTP["error"] = HTTP["error"], ""
+    return render_template("windows.html", s=load_settings(), msg=msg, err=err,
+                           autostart=winplat.autostart_get(), listen=LISTEN, home=winplat.HOME, data=os.path.dirname(CONFIG_DIR),
+                           edition=winplat.edition(), moving=None, urls=listen_urls(), lan_hint=winplat.local_ips())
 
 
 @app.get("/settings/environments/state")
@@ -9513,6 +9530,93 @@ def _translate_json(resp):
 
 
 LISTEN = {"host": "", "port": 0}   # tatsaechliche Adresse (fuer das Tray-Symbol der Windows-Version)
+LISTEN_HOOKS = []                  # Aufrufe nach jedem (Neu-)Binden, z. B. Tray-Tooltip und listen.json (seit 1.60.1)
+HTTP = {"srv": None, "thread": None, "error": ""}
+_http_lock = threading.Lock()
+
+
+def _http_start(host, port):
+    """Webserver (waitress) auf host:port in einem eigenen Thread starten. Wirft OSError, wenn der Port belegt ist."""
+    from waitress.server import create_server
+    srv = create_server(app, map={}, host=host, port=port, threads=8, clear_untrusted_proxy_headers=False)
+    t = threading.Thread(target=srv.run, daemon=True, name=f"http-{port}")
+    t.start()
+    HTTP.update(srv=srv, thread=t)
+    LISTEN.update(host=host, port=port)
+    print(f"Weboberflaeche auf http://{host}:{port}", flush=True)
+    for hook in list(LISTEN_HOOKS):
+        try:
+            hook(host, port)
+        except Exception as e:  # noqa: BLE001
+            print(f"Listen-Hook: {e}", flush=True)
+
+
+def _http_stop():
+    srv, t = HTTP.get("srv"), HTTP.get("thread")
+    if not srv:
+        return
+    from waitress import wasyncore
+    m = srv._map
+    srv.trigger.pull_trigger(lambda: wasyncore.close_all(m))   # im Thread des Servers schliessen
+    if t:
+        t.join(5)
+    try:
+        srv.task_dispatcher.shutdown(timeout=3)
+    except Exception:  # noqa: BLE001
+        pass
+    HTTP.update(srv=None, thread=None)
+
+
+def http_rebind(host, port):
+    """Webserver ohne Programm-Neustart auf eine neue Adresse/einen neuen Port umstellen (seit 1.60.1).
+    Klappt das Binden nicht (Port belegt), laeuft er wieder auf der bisherigen Adresse. Liefert (ok, fehler)."""
+    with _http_lock:
+        old = (LISTEN.get("host"), LISTEN.get("port"))
+        if old == (host, port):
+            return True, ""
+        _http_stop()
+        try:
+            _http_start(host, port)
+            HTTP["error"] = ""
+            audit_log.add("System", "system", "Webserver umgestellt", f"{host}:{port}")
+            return True, ""
+        except OSError as e:
+            HTTP["error"] = i18n.t("Port {0} konnte nicht geöffnet werden ({1}). MirrorSync läuft weiter auf Port {2}.",
+                                   port, e.strerror or str(e), old[1])
+            print(HTTP["error"], flush=True)
+            _http_start(*old)
+            return False, HTTP["error"]
+
+
+def port_free(host, port):
+    """Ob sich host:port oeffnen laesst (vor dem Umstellen pruefen, damit die Seite nicht ins Leere weiterleitet)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sk:
+            sk.bind((host, int(port)))
+        return True
+    except OSError:
+        return False
+
+
+def listen_wanted():
+    """Adresse und Port laut Einstellungen (Umgebungsvariablen HOST/PORT haben Vorrang)."""
+    st = load_settings()
+    port = int(os.environ.get("PORT") or (st.get("win_port") if WINDOWS else "") or "8080")
+    host = os.environ.get("HOST") or ("127.0.0.1" if WINDOWS and not st.get("win_listen_lan") else "0.0.0.0")
+    return host, port
+
+
+def listen_urls(host=None, port=None):
+    """Adressen, unter denen die Oberflaeche erreichbar ist: localhost und (im Netzwerk) jede IPv4-Adresse des PCs."""
+    host = LISTEN.get("host") if host is None else host
+    port = LISTEN.get("port") if port is None else port
+    out = [{"url": f"http://localhost:{port}", "scope": "local"}]
+    if host in ("0.0.0.0", "::", ""):
+        out += [{"url": f"http://{ip}:{port}", "scope": "lan"} for ip in winplat.local_ips()]
+    elif host not in ("127.0.0.1", "localhost"):
+        out.append({"url": f"http://{host}:{port}", "scope": "lan"})
+    return out
 
 
 def main():
@@ -9565,10 +9669,7 @@ def main():
     else:
         STARTUP.update(state="done", started=time.strftime("%Y-%m-%d %H:%M:%S"), finished=time.strftime("%Y-%m-%d %H:%M:%S"))
         schedule_all()
-    from waitress import serve
-    port = int(os.environ.get("PORT") or (load_settings().get("win_port") if WINDOWS else "") or "8080")
-    host = os.environ.get("HOST") or ("127.0.0.1" if WINDOWS and not load_settings().get("win_listen_lan") else "0.0.0.0")
-    LISTEN.update(host=host, port=port)
+    host, port = listen_wanted()
     print(f"MirrorSync {VERSION} laeuft auf Port {port} (Zeitzone {TZ})", flush=True)
     bootstrap_users()
     if not store.load():
@@ -9590,8 +9691,10 @@ def main():
         signal.signal(signal.SIGTERM, _on_term)
     except ValueError:   # Windows-Version: main() laeuft in einem Thread neben dem Tray-Symbol
         pass
-    # Proxy-Header durchreichen; ob sie gelten, entscheidet die Einstellung "Reverse-Proxy" (_client_ip)
-    serve(app, host=host, port=port, threads=8, clear_untrusted_proxy_headers=False)
+    # Proxy-Header durchreichen; ob sie gelten, entscheidet die Einstellung "Reverse-Proxy" (_client_ip).
+    # Eigener Server-Thread, damit Adresse und Port ohne Neustart wechseln koennen (http_rebind, seit 1.60.1).
+    _http_start(host, port)
+    threading.Event().wait()
 
 
 if __name__ == "__main__":

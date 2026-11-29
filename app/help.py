@@ -654,8 +654,10 @@ SECTIONS = [
          "(Recht `local.paths`)."),
         ("Einstellungen → Windows",
          "**Mit Windows starten** (bei der Anmeldung, nur als Symbol), **Browser beim Öffnen**, **Im Netzwerk erreichbar** "
-         "(ab Werk nur am eigenen PC, nötig für eine Zentrale) und **Port** (Standard 8080). Zeitpläne laufen nur, solange "
-         "MirrorSync geöffnet ist."),
+         "(ab Werk nur am eigenen PC, nötig für eine Zentrale) und **Port** (Standard 8080). Netzwerk und Port gelten sofort "
+         "nach dem Speichern, ohne Neustart; die Seite lädt dann unter der neuen Adresse. **Erreichbar unter** zeigt die "
+         "Adressen mit den IP-Adressen des PCs (zum Anklicken und Kopieren), dieselbe Adresse steht auch beim Symbol im "
+         "Infobereich. Zeitpläne laufen nur, solange MirrorSync geöffnet ist."),
         ("Updates",
          "**Jetzt aktualisieren** lädt das Windows-Paket des neuesten Releases, beendet MirrorSync, tauscht die "
          "Programmdateien und startet neu; die Daten bleiben. Klappt das nicht, startet die bisherige Version. Die "

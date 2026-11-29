@@ -392,12 +392,51 @@ def finish_after_start(current):
 
 # ---------------------------------------------------------------- Neustart, Autostart
 def restart_self(exit_cb, delay=3):
-    """MirrorSync.exe nach kurzer Pause neu starten und diese Instanz beenden."""
+    """MirrorSync.exe neu starten und diese Instanz beenden. Die neue Instanz wartet (--wait-pid), bis diese beendet ist.
+    Seit 1.60.1 direkt statt ueber cmd.exe: dort kamen die Anfuehrungszeichen falsch an (Meldung „Die Datei "\\" wurde
+    nicht gefunden“)."""
     exe = os.path.join(HOME, "MirrorSync.exe") if HOME else ""
     if WINDOWS and exe and os.path.isfile(exe):
-        subprocess.Popen(["cmd.exe", "/c", f'ping -n {int(delay) + 1} 127.0.0.1 >nul & start "" "{exe}"'],
-                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW, close_fds=True)
+        subprocess.Popen([exe, "--wait-pid", str(os.getpid())], cwd=HOME, close_fds=True,
+                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
     threading.Thread(target=lambda: (time.sleep(1), exit_cb()), daemon=True).start()
+
+
+def wait_for_pid(pid, timeout=60):
+    """Warten, bis der Prozess pid beendet ist (Neustart: die alte Instanz gibt Port und Mutex frei)."""
+    if not WINDOWS:
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x00100000, False, int(pid))   # SYNCHRONIZE
+        if h:
+            k.WaitForSingleObject(h, int(timeout * 1000))
+            k.CloseHandle(h)
+    except Exception:  # noqa: BLE001
+        time.sleep(3)
+
+
+def local_ips():
+    """IPv4-Adressen dieses PCs im Netzwerk (ohne 127.x und 169.254.x), die mit dem Standardweg zuerst."""
+    import socket
+    found = []
+    try:   # Adresse, ueber die ins Netz gegangen wird (es wird nichts gesendet)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("192.0.2.1", 9))
+            found.append(sk.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.append(info[4][0])
+    except OSError:
+        pass
+    out = []
+    for ip in found:
+        if ip not in out and not ip.startswith(("127.", "169.254.", "0.")):
+            out.append(ip)
+    return out
 
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
