@@ -61,7 +61,7 @@ Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 
 **Build and release**
 - `windows/build_windows.py` builds both Windows variants (also on Linux; installer with NSIS:
-  `windows/installer.nsi`, `apt install nsis`; `--no-installer` = ZIP only). `windows/github/windows.yml` is a ready
+  `windows/installer.nsi`, `apt install nsis`; `--no-installer` = ZIP only). `.github/workflows/windows.yml` is a ready
   GitHub workflow that attaches both files to every release.
 - **New file names in the release**, the purpose is in the name: `MirrorSync-1.60.0-docker.zip`,
   `MirrorSync-1.60.0-android.apk`, `MirrorSync-1.60.0-windows-installer.exe`, `MirrorSync-1.60.0-windows-portable.zip`.

@@ -29,5 +29,5 @@ jobs:
           name: mirrorsync-windows
           path: |
             dist/*.zip
-            dist/*-setup.exe
+            dist/*.exe
           retention-days: 30
