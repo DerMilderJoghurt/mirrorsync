@@ -1,15 +1,14 @@
-# Dependabot: weekly pull requests for new versions of everything MirrorSync is built from:
-# the Python packages, the base images (python, rclone), the GitHub Actions used here and the
-# Android build (Gradle). Nothing is merged automatically. Security fixes come as soon as they
-# are published, independent of this schedule (Settings > Code security > Dependabot security updates).
+# Dependabot: nightly check (03:00 Europe/Berlin) for new versions of everything MirrorSync is
+# built from: the Python packages, the base images (python, rclone), the GitHub Actions used here
+# and the Android build (Gradle). Nothing is merged automatically. Security fixes come as soon as
+# they are published, independent of this schedule (Settings > Code security > Dependabot security updates).
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /app
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "03:00"
       timezone: Europe/Berlin
     groups:
       python-packages:
@@ -18,17 +17,15 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "03:00"
       timezone: Europe/Berlin
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "03:00"
       timezone: Europe/Berlin
     groups:
       actions:
@@ -37,9 +34,8 @@ updates:
   - package-ecosystem: gradle
     directory: /android
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "03:00"
       timezone: Europe/Berlin
     groups:
       android:
