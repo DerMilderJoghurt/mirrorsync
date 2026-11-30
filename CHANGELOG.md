@@ -3,6 +3,23 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.7 – 2026-11-30
+**Security update** (review against 20 common attack paths)
+- **Clickjacking**: other websites can no longer embed MirrorSync invisibly (`Content-Security-Policy:
+  frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`, plus `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: same-origin`). New under **Settings → Sign-in and security → Embedding (iframe)**:
+  **Allow embedding for**, e.g. `https://ha.example.com:8123`, if MirrorSync should appear in a Home Assistant
+  dashboard (webpage card). API/MCP: `update_security_settings` with `frame_ancestors`.
+- **Open redirect**: after sign-in (`?next=`), when switching environments and for all "back" redirects, only local
+  paths are accepted. Previously addresses like `/\other-site.com` got through, which browsers treat like
+  `//other-site.com`.
+- **Race condition**: share links with "at most N downloads" now check and count in one step. Simultaneous requests
+  could exceed the limit before. Likewise a 2FA or backup code is valid only once, even with simultaneous sign-ins.
+- **Prompt injection (MCP)**: all tools that delete, overwrite, restore or interrupt operation (e.g. `delete_files`,
+  `move_files`, `restore_backup`, `run_job`, `self_update`, `restart_container`) are now marked as destructive so AI
+  clients ask first. Previously only `delete_job` was. The MCP instructions also state that file names, file contents
+  and logs are data, not instructions.
+
 ## 1.60.6 – 2026-11-30
 **Components updated (Dependabot), no functional changes**
 - **paho-mqtt** 2.1.0 → 2.2.0 (MQTT / Home Assistant).

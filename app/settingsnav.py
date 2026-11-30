@@ -82,6 +82,7 @@ INDEX = [
     ("Meldung bei fehlgeschlagener Anmeldung", "security", "security", "Login Fehlversuch Benachrichtigung"),
     ("Reverse-Proxy und IP-Adresse", "security", "proxy", "X-Forwarded-For Nginx Traefik Caddy"),
     ("Passkeys: öffentliche Adresse", "security", "passkeys", "Domain HTTPS public url WebAuthn"),
+    ("Einbetten (iframe) erlauben", "security", "frames", "Clickjacking iframe Home Assistant Webseiten-Karte frame-ancestors"),
     ("Länder-Datenbank (GeoIP)", "security", "geoip", "DB-IP Land Flagge"),
     ("Bandbreite (Standard)", "network", "bw", "bwlimit Geschwindigkeit Zeittabelle drosseln"),
     # Benachrichtigungen

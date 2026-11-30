@@ -747,7 +747,7 @@ def a_preview_paths(a):
 # ================================================================= Allgemeine Einstellungen
 LOG_KEYS = ("log_keep_runs", "log_keep_days", "audit_keep_days")
 SEC_KEYS = ("lock_attempts", "lock_minutes", "fail_notify", "fail_notify_minutes", "trust_proxy", "geoip_auto", "geoip_days", "geoip_mode", "geoip_time", "geoip_dow", "public_url", "require_2fa_mode",
-            "pw_min_len", "pw_min_upper", "pw_min_lower", "pw_min_digit", "pw_min_special")
+            "frame_ancestors", "pw_min_len", "pw_min_upper", "pw_min_lower", "pw_min_digit", "pw_min_special")
 
 
 @action("get_settings", "GET", "/settings/general", "system.settings", "Einstellungen",
@@ -1054,13 +1054,14 @@ def a_update_logs(a):
         "Sperre nach Fehlversuchen (lock_attempts, lock_minutes), Meldung (fail_notify off|lock|every, fail_notify_minutes), "
         "require_2fa_mode (2FA erzwingen: off = nur pro Benutzer, new = neue Benutzer bekommen require_2fa, all = für alle Benutzer), "
         "trust_proxy, geoip_auto, geoip_mode (interval = alle geoip_days Tage: 1, 7, 14, 30, 60, 90; schedule = zu geoip_time HH:MM an den "
-        "Wochentagen geoip_dow, z. B. \"mon,thu\"), public_url. Kennwortrichtlinie: pw_min_len (Mindestlänge 8 bis 128), "
+        "Wochentagen geoip_dow, z. B. \"mon,thu\"), public_url, frame_ancestors (Adressen, die MirrorSync in einem iframe zeigen dürfen, "
+        "z. B. \"https://ha.example.de:8123\", mehrere mit Leerzeichen; leer = nur MirrorSync selbst). Kennwortrichtlinie: pw_min_len (Mindestlänge 8 bis 128), "
         "pw_min_upper, pw_min_lower, pw_min_digit, pw_min_special (Mindestanzahl Groß-, Kleinbuchstaben, Zahlen, Sonderzeichen, 0 bis 32).",
         {"lock_attempts": S(INT), "lock_minutes": S(INT), "fail_notify": S(STR, enum=["off", "lock", "every"]),
          "fail_notify_minutes": S(INT), "trust_proxy": S(BOOL), "geoip_auto": S(BOOL),
          "geoip_days": S(INT, enum=[1, 7, 14, 30, 60, 90]), "geoip_mode": S(STR, enum=["interval", "schedule"]),
          "geoip_time": S(STR, "HH:MM"), "geoip_dow": S(STR, "mon,tue,wed,thu,fri,sat,sun (kommagetrennt)"), "public_url": S(STR),
-         "require_2fa_mode": S(STR, enum=["off", "new", "all"]), "pw_min_len": S(INT), "pw_min_upper": S(INT),
+         "require_2fa_mode": S(STR, enum=["off", "new", "all"]), "frame_ancestors": S(STR), "pw_min_len": S(INT), "pw_min_upper": S(INT),
          "pw_min_lower": S(INT), "pw_min_digit": S(INT), "pw_min_special": S(INT)})
 def a_update_security(a):
     _check_keys(a, SEC_KEYS)

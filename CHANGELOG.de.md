@@ -3,6 +3,24 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.7 – 2026-11-30
+**Sicherheits-Update** (Prüfung gegen 20 typische Angriffswege)
+- **Clickjacking**: Fremde Seiten können MirrorSync nicht mehr unsichtbar einbetten (`Content-Security-Policy:
+  frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`, dazu `X-Content-Type-Options: nosniff` und
+  `Referrer-Policy: same-origin`). Neu unter **Einstellungen → Anmeldung und Sicherheit → Einbetten (iframe)**:
+  **Einbetten erlauben für**, z. B. `https://ha.example.de:8123`, falls MirrorSync in einem Home-Assistant-Dashboard
+  (Webseiten-Karte) erscheinen soll. API/MCP: `update_security_settings` mit `frame_ancestors`.
+- **Open Redirect**: Nach der Anmeldung (`?next=`), beim Wechsel der Umgebung und bei allen Rücksprüngen werden nur
+  noch eigene Pfade angenommen. Bisher kamen Adressen wie `/\fremde-seite.de` durch, die Browser wie `//fremde-seite.de`
+  behandeln.
+- **Race Condition**: Freigabelinks mit „höchstens N Downloads“ prüfen und zählen jetzt in einem Schritt. Gleichzeitige
+  Abrufe konnten das Limit vorher überschreiten. Ebenso gilt ein 2FA- oder Backup-Code auch bei gleichzeitigen
+  Anmeldungen nur einmal.
+- **Prompt Injection (MCP)**: Alle Tools, die löschen, überschreiben, wiederherstellen oder den Betrieb unterbrechen
+  (z. B. `delete_files`, `move_files`, `restore_backup`, `run_job`, `self_update`, `restart_container`), sind jetzt als
+  destruktiv markiert, damit KI-Clients vorher nachfragen. Bisher war das nur `delete_job`. Die MCP-Anleitung sagt
+  zusätzlich, dass Dateinamen, Dateiinhalte und Logs Daten sind und keine Anweisungen.
+
 ## 1.60.6 – 2026-11-30
 **Komponenten aktualisiert (Dependabot), keine Änderungen an Funktionen**
 - **paho-mqtt** 2.1.0 → 2.2.0 (MQTT / Home Assistant).

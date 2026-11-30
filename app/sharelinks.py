@@ -5,6 +5,7 @@ und hoechstens N Downloads). Angemeldet sein muss man dafuer nicht; die Zugriffs
 Gespeichert wird der rclone-Pfad, den der Ersteller beim Anlegen sehen durfte. Recht: files.share."""
 import secrets
 import subprocess
+import threading
 import time
 from urllib.parse import quote
 
@@ -14,6 +15,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 core = None
 fm = None
 NS = "share"
+_dl_lock = threading.Lock()   # Pruefen und Zaehlen der Downloads in einem Schritt (seit 1.60.7, gegen parallele Abrufe)
 DURATIONS = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
 
 
@@ -213,9 +215,13 @@ def register(app, core_module, files_module):
                 if request.method == "POST":
                     _fails[ip] = fails + [time.time()]
                 return _page(sid, e, bad=request.method == "POST", status=403 if request.method == "POST" else 200)
-        e["downloads"] = e.get("downloads", 0) + 1
-        e["last_download"] = time.strftime("%Y-%m-%d %H:%M") + f" ({ip})"
-        _save(sid, e)
+        with _dl_lock:
+            e, err = _get(sid)   # frisch lesen: ein paralleler Abruf kann das Limit gerade erreicht haben
+            if err:
+                return err
+            e["downloads"] = e.get("downloads", 0) + 1
+            e["last_download"] = time.strftime("%Y-%m-%d %H:%M") + f" ({ip})"
+            _save(sid, e)
         core.audit_add("files", "Freigabelink heruntergeladen", e.get("display", ""), detail=f"{e['downloads']}. Download",
                        user="Freigabelink")
         p = subprocess.Popen(["rclone", "--config", core.RCLONE_CONF, "cat", e["full"]], stdout=subprocess.PIPE,

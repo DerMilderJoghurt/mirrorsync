@@ -1054,7 +1054,7 @@ def _offline_write(eid, env, method, qs, body, msg):
     from flask import g, redirect, request, session
     path = request.path
     back = request.headers.get("Referer", "")
-    back_path = back[len(request.host_url) - 1:] if back.startswith(request.host_url) else "/"
+    back_path = core.safe_back(back[len(request.host_url) - 1:]) if back.startswith(request.host_url) else "/"
     if NO_QUEUE.search(path):
         text = core.i18n.t("Umgebung „{0}“ ist nicht erreichbar ({1}). Diese Aktion geht nur mit Verbindung und wurde nicht vorgemerkt.",
                            env["name"], msg)

@@ -409,6 +409,11 @@ SECTIONS = [
          "Hinter einem Reverse-Proxy (z. B. Nginx Proxy Manager) den Haken setzen, damit die echte IP erkannt wird. Die "
          "Länder-Datenbank (DB-IP Lite) wird automatisch geladen und nach Intervall oder Zeitplan erneuert."),
         ("Passkeys", "Öffentliche Adresse von MirrorSync (z. B. `https://sync.example.de`), nötig für Passkeys."),
+        ("Einbetten (iframe)",
+         "Zum Schutz gegen Clickjacking darf keine fremde Seite MirrorSync einbetten. Soll MirrorSync z. B. in einem "
+         "Home-Assistant-Dashboard (Webseiten-Karte) erscheinen, unter **Einbetten erlauben für** dessen Adresse eintragen "
+         "(z. B. `https://ha.example.de:8123`, mehrere mit Leerzeichen, `https://*.example.de` für alle Subdomains). "
+         "Per API: `update_security_settings` mit `frame_ancestors`."),
     ]),
     ("maint", "🛠", "Einstellungen: Wartung", "/settings/updates", [
         ("Updates",

@@ -3297,6 +3297,9 @@ scope();
 <h3 id="proxy">IP-Adresse und Land</h3>
 <label class="check"><input type="checkbox" name="trust_proxy" {{ "checked" if s.trust_proxy }}> MirrorSync läuft hinter einem Reverse-Proxy (z. B. Nginx Proxy Manager, Traefik, Caddy): IP-Adresse aus dem Header X-Forwarded-For verwenden</label>
 <div class="hint">Nur einschalten, wenn wirklich ein Proxy davor sitzt, sonst kann jeder eine falsche Adresse vorgeben. Deine Adresse gerade: <code>{{ my_ip }}</code> {{ my_loc.flag }} {{ my_loc.name }}{% if fwd and not s.trust_proxy %} · Der Browser kam über einen Proxy (<code>X-Forwarded-For: {{ fwd }}</code>), Häkchen setzen.{% endif %}</div>
+<h3 id="frames">Einbetten (iframe)</h3>
+<label>Einbetten erlauben für</label><input type="text" name="frame_ancestors" value="{{ s.frame_ancestors or '' }}" placeholder="https://ha.example.de:8123">
+<div class="hint">Schutz gegen Clickjacking: Fremde Seiten dürfen MirrorSync nicht unsichtbar einbetten. Leer = nur MirrorSync selbst. Soll MirrorSync z. B. in einem Home-Assistant-Dashboard (Webseiten-Karte) erscheinen, hier dessen Adresse eintragen, mehrere mit Leerzeichen getrennt, <code>https://*.example.de</code> für alle Subdomains.</div>
 <h3 id="passkeys">Passkeys</h3>
 <label>Öffentliche Adresse von MirrorSync</label><input type="text" name="public_url" value="{{ s.public_url or '' }}" placeholder="https://sync.example.de">
 <div class="hint">Passkeys sind an einen Domainnamen gebunden und brauchen HTTPS. Leer = die Adresse, über die du MirrorSync gerade aufrufst{% if pk_now %} (jetzt: <code>{{ pk_now }}</code>){% endif %}. Über eine IP-Adresse oder <code>http://</code> gibt es keine Passkeys. Die Adresse später zu ändern macht bestehende Passkeys unbrauchbar.</div>

@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1 mirroring with a web GUI and schedules
 
-Version **1.60.6** · Changes: [CHANGELOG.md](CHANGELOG.md) · [Deutsche Version](README.de.md)
+Version **1.60.7** · Changes: [CHANGELOG.md](CHANGELOG.md) · [Deutsche Version](README.de.md)
 
 A Docker container that **mirrors folders one-way, 1:1** (like FreeFileSync "Mirror"):
 the destination becomes an exact copy of the source, including deletions. The sync engine is
@@ -44,7 +44,7 @@ and many more work, in any combination (e.g. SMB → WebDAV). Two-way sync is av
 - [Folder structure preview (since 1.43.0)](#folder-structure-preview-since-1430)
 - [Only specific files and folders](#only-specific-files-and-folders)
 - [Verify and protect (since 1.52.0)](#verify-and-protect-since-1520)
-- **New in:** [1.60.6](#new-in-1606) · [1.60.5](#new-in-1605) · [1.60.4](#new-in-1604) · [1.60.3](#new-in-1603) · [1.60.2](#new-in-1602) · [1.60.1](#new-in-1601) · [1.60.0](#new-in-1600) · [1.59.0](#new-in-1590) · [1.58.0](#new-in-1580)
+- **New in:** [1.60.7](#new-in-1607) · [1.60.6](#new-in-1606) · [1.60.5](#new-in-1605) · [1.60.4](#new-in-1604) · [1.60.3](#new-in-1603) · [1.60.2](#new-in-1602) · [1.60.1](#new-in-1601) · [1.60.0](#new-in-1600) · [1.59.0](#new-in-1590) · [1.58.0](#new-in-1580)
 - [Restore test, backup by area (since 1.57.0)](#restore-test-backup-by-area-since-1570)
 - [Settings, multi-select and chains (since 1.56.0)](#settings-multi-select-and-chains-since-1560)
 - [Clearer settings (since 1.55.0)](#clearer-settings-since-1550)
@@ -160,7 +160,7 @@ Changed files are transferred completely (no delta transfer like rsync).
 
 ## Installation
 The ready-made image is in the GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(for amd64 and arm64, e.g. Raspberry Pi). Tags: `latest` (newest version), `1.60.6` (fixed version),
+(for amd64 and arm64, e.g. Raspberry Pi). Tags: `latest` (newest version), `1.60.7` (fixed version),
 `1.40` (newest patch of this version). The image is only published when the version number changes, so
 update checkers such as Dockhand or Watchtower only report an update when there really is a new version.
 
@@ -381,6 +381,9 @@ In the job under **Verify and protect**:
   the last attempt fails as well.
 - **`.nosync`**: if a source folder contains a file `.nosync`, it is skipped; it stays untouched in the destination
   (on for new jobs).
+
+## New in 1.60.7
+- Security update: protection against clickjacking (only MirrorSync itself may embed it, exceptions e.g. for Home Assistant can be set), no redirect to other sites after sign-in, share links keep their download limit even with simultaneous requests, MCP asks before destructive actions.
 
 ## New in 1.60.6
 - Components updated (paho-mqtt 2.2.0, Python 3.15.2, Android build), Dependabot checks for new versions every night at 03:00.

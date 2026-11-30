@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -3770,6 +3771,18 @@ def _fail():
     _failed[ip] = (count + 1 if time.time() - since < 300 else 1, time.time())
 
 
+def safe_back(url, default="/"):
+    """Nur eigene Pfade als Ruecksprung (gegen Open Redirect, seit 1.60.7). Abgelehnt werden fremde Hosts, Schemata,
+    Backslashes ("/\\host" behandeln Browser wie "//host") und Steuerzeichen (Browser entfernen Tab/Zeilenumbruch)."""
+    url = str(url or "")
+    if not url.startswith("/") or url.startswith("//") or "\\" in url or any(ord(c) < 32 or ord(c) == 127 for c in url):
+        return default
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme or parts.netloc:
+        return default
+    return url
+
+
 def _finish_login(name, u, remember, method="Passwort"):
     _failed.pop(_client_ip(), None)
     ip, loc = _record_login(name, True, method)
@@ -3779,7 +3792,7 @@ def _finish_login(name, u, remember, method="Passwort"):
     session.permanent = bool(remember)
     store.update(name, fail_count=0, last_login=time.strftime("%Y-%m-%d %H:%M"), last_ip=ip, last_country=loc["name"],
                  last_flag=loc["flag"])
-    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
+    return redirect(safe_back(nxt))
 
 
 @app.route("/setup", methods=["GET", "POST"])
@@ -3875,13 +3888,17 @@ def login_2fa():
         err = "Zu viele Fehlversuche. Bitte 5 Minuten warten."
     elif request.method == "POST":
         code = request.form.get("code", "").strip()
-        counter = users.verify_totp(u["totp_secret"], code, u.get("totp_last", 0))
+        with users._lock:   # Pruefen und Verbrauchen in einem Schritt: derselbe Code gilt nur einmal (seit 1.60.7)
+            u = store.get(name) or u
+            counter = users.verify_totp(u["totp_secret"], code, u.get("totp_last", 0))
+            if counter:
+                store.update(name, totp_last=counter)
+            rest = None if counter else users.use_backup_code(u, code)
+            if rest is not None:
+                store.update(name, backup_codes=rest)
         if counter:
-            store.update(name, totp_last=counter)
             return _finish_login(name, u, session.get("remember"), "Passwort + 2FA")
-        rest = users.use_backup_code(u, code)
         if rest is not None:
-            store.update(name, backup_codes=rest)
             session["backup_left"] = len(rest)
             resp = _finish_login(name, u, session.get("remember"), "Passwort + Backup-Code")
             session["flash"] = f"Backup-Code verwendet. Noch {len(rest)} übrig." + (
@@ -5389,7 +5406,7 @@ def job_pause(job_id):
         save_jobs(jobs)
     schedule_all()
     back = f.get("back", "")
-    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("index"))
+    return redirect(safe_back(back, url_for("index")))
 
 
 # ---------------------------------------------------------------- FreeFileSync-Import (seit 1.58.0)
@@ -5523,7 +5540,7 @@ def maintenance_toggle():
         audit_add("system", "Wartungsmodus eingeschaltet", "Wartungsmodus", detail=("bis " + until.replace("T", " ")) if until else "bis zum Beenden")
         session["flash"] = i18n.t("Wartungsmodus eingeschaltet. Es startet nichts automatisch.")
     back = f.get("back", "")
-    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("index"))
+    return redirect(safe_back(back, url_for("index")))
 
 
 def maintenance_until(hours=None, until=None):
@@ -6543,6 +6560,12 @@ def _general_page(gpage):
                      trust_proxy="trust_proxy" in f, geoip_auto="geoip_auto" in f, require_2fa_mode=f.get("require_2fa_mode") if f.get("require_2fa_mode") in REQ2FA_MODES else s.get("require_2fa_mode", "off"),
                      geoip_days=f.get("geoip_days") if f.get("geoip_days", "").isdigit() and int(f["geoip_days"]) in geoip.INTERVALS else (s.get("geoip_days") or "30"),
                      public_url=f.get("public_url", "").strip().rstrip("/")[:200])
+            if "frame_ancestors" in f:
+                fo, ferr = frame_origins(f.get("frame_ancestors"))
+                if ferr:
+                    err = ferr
+                else:
+                    s["frame_ancestors"] = " ".join(fo)
             s["geoip_mode"] = "schedule" if f.get("geoip_mode") == "schedule" else "interval"
             if s["geoip_mode"] == "schedule" or f.get("geoip_time") or f.getlist("geoip_dow"):
                 dows = [x for v in f.getlist("geoip_dow") for x in v.split(",")]
@@ -7297,7 +7320,7 @@ def access_settings():
 def access_block():
     f = request.form
     back = f.get("back") or "/settings/access"
-    back = back if back.startswith("/") and not back.startswith("//") else "/settings/access"
+    back = safe_back(back, "/settings/access")
     try:
         net = ipguard.parse_entry(f.get("net", ""))
     except ValueError:
@@ -7722,7 +7745,7 @@ def update_apply():
     else:
         session["flash_err"] = text
     back = request.form.get("back") or "/settings/updates"
-    return redirect(back if back.startswith("/") and not back.startswith("//") else "/settings/updates")
+    return redirect(safe_back(back, "/settings/updates"))
 
 
 @app.get("/update/state")
@@ -7732,7 +7755,7 @@ def update_state():
 
 def _back(default="/settings/general"):
     back = request.form.get("back") or default
-    return redirect(back if back.startswith("/") and not back.startswith("//") else default)
+    return redirect(safe_back(back, default))
 
 
 @app.post("/system/restart")
@@ -8527,7 +8550,8 @@ app.jinja_env.globals["PW_RULES"] = pw_rules_text
 @app.get("/env/switch/<eid>")
 def env_switch(eid):
     back = request.args.get("back") or "/"
-    if not back.startswith("/") or back.startswith("//") or back.startswith(("/env/", "/settings/environments", "/environments")):
+    back = safe_back(back)
+    if back.startswith(("/env/", "/settings/environments", "/environments")):
         back = "/"
     if eid == "local":
         session.pop("env", None)
@@ -9678,6 +9702,43 @@ def _tr_json(obj, depth=0):
     if isinstance(obj, list):
         return [_tr_json(v, depth + 1) for v in obj]
     return obj
+
+
+FRAME_RE = re.compile(r"^https?://(\*\.)?[A-Za-z0-9.-]+(:\d{1,5})?$")
+
+
+def frame_origins(raw):
+    """Adressen, die MirrorSync in einem iframe zeigen duerfen (z. B. Home Assistant). Liefert (liste, fehler)."""
+    items = [x.strip().rstrip("/") for x in re.split(r"[\s,;]+", str(raw or "")) if x.strip()]
+    bad = [x for x in items if not FRAME_RE.match(x)]
+    if bad:
+        return [], i18n.t("Einbetten erlauben: „{0}“ ist keine gültige Adresse (Beispiel: https://ha.example.de:8123).", bad[0])
+    if len(items) > 10:
+        return [], i18n.t("Einbetten erlauben: höchstens 10 Adressen.")
+    return list(dict.fromkeys(items)), None
+
+
+@app.after_request
+def _security_headers(resp):
+    """Schutz gegen Clickjacking und MIME-Sniffing (seit 1.60.7). Einbetten nur von dieser Adresse selbst und von den
+    unter Anmeldung und Sicherheit freigegebenen Adressen."""
+    try:
+        extra = frame_origins(load_settings().get("frame_ancestors"))[0]
+    except Exception:
+        extra = []
+    fa = "frame-ancestors 'self'" + "".join(" " + o for o in extra)
+    csp = resp.headers.get("Content-Security-Policy")
+    if not csp:
+        resp.headers["Content-Security-Policy"] = fa
+    elif "frame-ancestors" not in csp:
+        resp.headers["Content-Security-Policy"] = csp + "; " + fa
+    if not extra:
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")   # aeltere Browser; kennt keine Liste
+    else:
+        resp.headers.pop("X-Frame-Options", None)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    return resp
 
 
 @app.after_request

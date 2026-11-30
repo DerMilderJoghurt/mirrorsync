@@ -51,7 +51,7 @@ PARTS = [
      ("when", "webhook_", "smtp_", "telegram_", "apprise_", "quiet_", "msg_templates", "notify")),
     ("s_report", "Wochenbericht", "settings", ("report_",)),
     ("s_security", "Anmeldung und Sicherheit", "settings",
-     ("lock_", "require_2fa", "fail_notify", "geoip_", "trust_proxy", "session_", "passkey", "password_", "login_")),
+     ("lock_", "require_2fa", "fail_notify", "geoip_", "trust_proxy", "frame_", "session_", "passkey", "password_", "login_")),
     ("s_update", "Updates und Neustart", "settings", ("update_", "selfupdate_", "restart_")),
     ("s_autobackup", "Automatische Sicherung", "settings", ("autobackup_",)),
     ("s_network", "Bandbreite und Datenvolumen", "settings", ("bw", "volume_")),
