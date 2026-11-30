@@ -3,6 +3,15 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.6 – 2026-11-30
+**Komponenten aktualisiert (Dependabot), keine Änderungen an Funktionen**
+- **paho-mqtt** 2.1.0 → 2.2.0 (MQTT / Home Assistant).
+- **Docker-Image** neu gebaut mit dem aktuellen Python 3.15 (3.15.2) und rclone 1.76.
+- **Android-App**: Android-Gradle-Plugin 8.7.3 → 9.5.3, Gradle 8.14.3 → 9.9.2.
+- **Build**: actions/setup-python v6 → v7 (Windows-Build), github/codeql-action 4.39.4 → 4.39.5 (Sicherheits-Scan).
+- **Dependabot** prüft jetzt jede Nacht um 3:00 Uhr alle Bauteile (Python-Pakete, Docker-Images, GitHub Actions,
+  Android) und meldet neue Versionen als Pull Request.
+
 ## 1.60.5 – 2026-11-30
 **Neu: Umgebungen komplett offline bearbeiten**
 - **Bearbeiten-Fenster im Vordergrund**: **Bearbeiten** und **＋ Umgebung hinzufügen** öffnen ein Fenster mit Zustand

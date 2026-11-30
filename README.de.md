@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1-Spiegelung mit Web-GUI und Zeitplänen
 
-Version **1.60.5** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
+Version **1.60.6** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
 
 Ein Docker-Container, der Ordner **einweg 1:1 spiegelt** (wie FreeFileSync „Spiegeln"):
 Das Ziel wird exakt wie die Quelle, inklusive Löschungen. Als Sync-Motor dient
@@ -44,7 +44,7 @@ S3, lokale Ordner** und viele mehr, in jeder Kombination (z. B. SMB → WebDAV).
 - [Vorschau der Ordnerstruktur (seit 1.43.0)](#vorschau-der-ordnerstruktur-seit-1430)
 - [Nur einzelne Dateien und Ordner](#nur-einzelne-dateien-und-ordner)
 - [Prüfen und schützen (seit 1.52.0)](#prüfen-und-schützen-seit-1520)
-- **Neu in:** [1.60.5](#neu-in-1605) · [1.60.4](#neu-in-1604) · [1.60.3](#neu-in-1603) · [1.60.2](#neu-in-1602) · [1.60.1](#neu-in-1601) · [1.60.0](#neu-in-1600) · [1.59.0](#neu-in-1590) · [1.58.0](#neu-in-1580)
+- **Neu in:** [1.60.6](#neu-in-1606) · [1.60.5](#neu-in-1605) · [1.60.4](#neu-in-1604) · [1.60.3](#neu-in-1603) · [1.60.2](#neu-in-1602) · [1.60.1](#neu-in-1601) · [1.60.0](#neu-in-1600) · [1.59.0](#neu-in-1590) · [1.58.0](#neu-in-1580)
 - [Wiederherstellungs-Test, Sicherung nach Bereichen (seit 1.57.0)](#wiederherstellungs-test-sicherung-nach-bereichen-seit-1570)
 - [Einstellungen, Mehrfachauswahl und Ketten (seit 1.56.0)](#einstellungen-mehrfachauswahl-und-ketten-seit-1560)
 - [Übersichtliche Einstellungen (seit 1.55.0)](#übersichtliche-einstellungen-seit-1550)
@@ -160,7 +160,7 @@ Geänderte Dateien werden komplett neu übertragen (kein Delta wie bei rsync).
 
 ## Installation
 Das fertige Image liegt in der GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.60.5` (feste Version),
+(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.60.6` (feste Version),
 `1.40` (neuester Patch dieser Version). Das Image wird nur veröffentlicht, wenn sich die Versionsnummer ändert.
 Update-Prüfer wie Dockhand oder Watchtower melden deshalb nur dann ein Update, wenn es wirklich eine neue Version gibt.
 
@@ -386,6 +386,9 @@ In der Aufgabe unter **Prüfen und schützen**:
   erst, wenn auch der letzte Versuch scheitert.
 - **`.nosync`**: Liegt in einem Ordner der Quelle eine Datei `.nosync`, wird er übersprungen; im Ziel bleibt er
   unberührt (bei neuen Aufgaben an).
+
+## Neu in 1.60.6
+- Komponenten aktualisiert (paho-mqtt 2.2.0, Python 3.15.2, Android-Build), Dependabot prüft jede Nacht um 3 Uhr auf neue Versionen.
 
 ## Neu in 1.60.5
 - Umgebungen komplett offline bearbeiten: Bearbeiten-Fenster im Vordergrund, komplette Offline-Kopie je Bereich (Dashboard, Aufgaben, Speicherorte, Zeitpläne, Benachrichtigungen, Einstellungen, Benutzer, Logs), einstellbarer Abgleich-Takt und Konfliktregel mit beiden Fassungen nebeneinander.
