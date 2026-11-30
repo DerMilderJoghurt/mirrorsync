@@ -3,6 +3,28 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.5 – 2026-11-30
+**New: edit environments completely offline**
+- **Edit window in the foreground**: **Edit** and **＋ Add environment** open a window with the state (connected/not
+  reachable, date of the offline copy, waiting changes, conflicts), the connection with **🔌 Test connection** (without
+  saving), offline copy and sync. You can also remove the environment there.
+- **Complete offline copy** per environment (on by default): the central instance loads all pages of the selected areas,
+  each with its own checkbox: dashboard & statistics, jobs & job groups, storage, schedules, notifications & templates,
+  webhooks, bot, settings, users, roles & groups, history & logs. When adding, the environment is loaded completely once.
+  Offline you can open and edit everything, not just recently visited pages. Forms changed offline show the queued
+  values already filled in. **↻ Reload now** fetches the copy immediately.
+- **How often to sync**: every minute, every 5 (default), 15 or 30 minutes, hourly, daily or manual only. A sync first
+  sends the queued changes and then reloads the offline copy. Optionally sync immediately once the environment is
+  reachable again.
+- **Conflicts** when something was changed on both sides: changes to different things both go through. If the same thing
+  (the same form) was also changed in the environment, the rule applies: **Ask** (default, both versions side by side,
+  nothing is overwritten until you choose **Send mine** or **Keep environment**), **My change wins** or **Environment
+  wins**.
+- API and MCP: `create_environment`/`update_environment` with `offline_copy`, `copy_areas`, `sync_every`, `conflict`,
+  `sync_on_reconnect`; new `refresh_environment_copy` and `resolve_environment_conflict`; `get_environment` shows both
+  versions for conflicts (`diff`), `sync_environment` returns `conflicts`. Covered by the `envs.manage` permission. Help
+  and all languages updated.
+
 ## 1.60.4 – 2026-11-29
 **Fixed**
 - Home Assistant showed "Unknown" for the **update entity**: Home Assistant only accepts certain fields in the update

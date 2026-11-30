@@ -64,7 +64,7 @@ PERM_GROUPS = [
     ]),
     ("Umgebungen", [
         ("envs.view", "auf andere MirrorSync-Instanzen (Umgebungen) umschalten und sie über diese Zentrale bedienen (dort gelten die Rechte des API-Keys)"),
-        ("envs.manage", "Umgebungen hinzufügen, ändern und entfernen, ausstehende Änderungen übertragen oder verwerfen"),
+        ("envs.manage", "Umgebungen hinzufügen, ändern und entfernen, Offline-Kopie und Abgleich einstellen, ausstehende Änderungen übertragen oder verwerfen, Konflikte entscheiden"),
     ]),
 ]
 ALL_PERMS = [p for _, perms in PERM_GROUPS for p, _ in perms]

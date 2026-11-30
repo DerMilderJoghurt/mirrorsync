@@ -630,22 +630,50 @@ SECTIONS = [
          "Name, Adresse (z. B. `http://192.168.1.20:8080`) und Key eintragen. In der Umgebung gelten die Rechte des Keys, "
          "im Audit-Log dort steht „Zentrale (Name, Benutzer)“. Rechte in der Zentrale: `envs.view` zum Umschalten, "
          "`envs.manage` zum Verwalten."),
+        ("Bearbeiten-Fenster",
+         "**Bearbeiten** und **＋ Umgebung hinzufügen** öffnen ein Fenster im Vordergrund. Oben steht der Zustand "
+         "(verbunden oder nicht erreichbar, Stand der Offline-Kopie, wartende Änderungen, Konflikte). Darunter: "
+         "**Verbindung** (Name, Adresse, API-Key, TLS-Prüfung, **🔌 Verbindung testen** ohne zu speichern), "
+         "**Offline-Kopie** und **Abgleich**. Im Fenster kannst du die Umgebung auch entfernen."),
+        ("Offline-Kopie: alles offline bearbeiten",
+         "Mit **Komplette Kopie dieser Umgebung hier speichern** (Standard an) lädt die Zentrale alle Seiten der gewählten "
+         "Bereiche: **Dashboard & Statistik**, **Aufgaben & Aufgaben-Gruppen**, **Speicherorte**, **Zeitpläne**, "
+         "**Benachrichtigungen & Vorlagen, Webhooks, Bot**, **Einstellungen**, **Benutzer, Rollen & Gruppen** und "
+         "**Verlauf & Logs** (neueste Seiten). Beim Hinzufügen wird die Umgebung einmal komplett geladen, danach in deinem "
+         "Takt neu. Ist die Umgebung offline, öffnest und bearbeitest du alles wie gewohnt. Öffnest du ein Formular, das du "
+         "offline schon geändert hast, sind deine vorgemerkten Werte bereits eingetragen. **↻ Jetzt neu laden** holt die "
+         "Kopie sofort."),
+        ("Abgleich: wie oft synchronisieren",
+         "**Wie oft synchronisieren**: jede Minute, alle 5 (Standard), 15 oder 30 Minuten, stündlich, täglich oder **nur von "
+         "Hand**. Beim Abgleich werden zuerst die vorgemerkten Änderungen übertragen, danach wird die Offline-Kopie neu "
+         "geladen. **Sobald die Umgebung wieder erreichbar ist, sofort abgleichen** wartet nicht auf den nächsten Takt. Die "
+         "Erreichbarkeit prüft die Zentrale weiterhin jede Minute."),
+        ("Konflikte: auf beiden Seiten geändert",
+         "War die Verbindung weg und wurde auf beiden Seiten etwas geändert, gehen Änderungen an **verschiedenen Teilen** "
+         "beide durch. Nur wenn **dasselbe Teil** (dasselbe Formular, z. B. dieselbe Aufgabe) auch in der Umgebung geändert "
+         "wurde, gilt die Regel **Wenn sich beide Seiten geändert haben**: **Nachfragen** (Standard) zeigt unter "
+         "Umgebungen beide Fassungen nebeneinander (Offline-Kopie, Umgebung jetzt, deine Änderung) und überschreibt nichts, "
+         "bis du **Meine senden** oder **Umgebung behalten** wählst. **Meine Änderung gewinnt** sendet trotzdem, **Umgebung "
+         "gewinnt** verwirft deine Änderung (sie steht dann als fehlgeschlagen mit Hinweis da). Die Konfliktprüfung gilt für "
+         "Änderungen in der Weboberfläche, nicht für vorgemerkte REST-Aufrufe."),
         ("Standard-Umgebung",
          "Unter **Standard-Umgebung** wählst du, welche Umgebung nach jeder Anmeldung gleich geöffnet ist (oder **Diese "
          "Instanz**). Die Umgebung ist in der Liste mit **★ Standard** markiert. Danach schaltest du wie gewohnt um. Recht "
          "`envs.manage`, per API `set_default_environment`."),
         ("Nicht erreichbar: Änderungen vormerken",
-         "Ist eine Umgebung aus (PC aus, VPN weg), zeigt die Zentrale die zuletzt geladenen Seiten mit dem Hinweis "
-         "„Stand vom …“. Speicherst du dort etwas, wird die Änderung **vorgemerkt** und beim nächsten Kontakt automatisch "
-         "in der richtigen Reihenfolge übertragen (die Zentrale prüft jede Minute). Aktionen, die nur jetzt Sinn haben "
-         "(Starten, Testen, Durchsuchen, Dateien), gehen erst wieder mit Verbindung."),
+         "Ist eine Umgebung aus (PC aus, VPN weg), zeigt die Zentrale die Seiten aus der Offline-Kopie mit dem Hinweis "
+         "„Stand vom …“. Speicherst du dort etwas, wird die Änderung **vorgemerkt** und beim nächsten Abgleich automatisch "
+         "in der richtigen Reihenfolge übertragen. Aktionen, die nur jetzt Sinn haben (Starten, Testen, Durchsuchen, "
+         "Dateien), gehen erst wieder mit Verbindung."),
         ("Ausstehende Änderungen",
          "Unter Einstellungen → Umgebungen steht je Umgebung, wie viele Änderungen ausstehen. **↻ Synchronisieren** "
          "überträgt sofort. Lehnt die Umgebung eine Änderung ab (z. B. ungültiger Wert), steht sie als fehlgeschlagen mit "
          "der Meldung da: **Erneut** oder **Verwerfen**."),
         ("Per API und MCP",
          "`list_environments`, `sync_environment` und `call_environment` (REST-Aufruf an die Umgebung, z. B. `GET /jobs`; "
-         "offline werden Änderungen vorgemerkt).", "curl -X POST -H \"Authorization: Bearer msk_…\" -H \"Content-Type: application/json\" \\\n"
+         "offline werden Änderungen vorgemerkt). Offline-Kopie und Abgleich mit `update_environment` (`offline_copy`, "
+         "`copy_areas`, `sync_every`, `conflict`, `sync_on_reconnect`), neu laden mit `refresh_environment_copy`, "
+         "Konflikte mit `resolve_environment_conflict`.", "curl -X POST -H \"Authorization: Bearer msk_…\" -H \"Content-Type: application/json\" \\\n"
          "  -d '{\"method\": \"GET\", \"path\": \"/jobs\"}' {base}/api/v1/environments/<id>/call"),
     ]),
     ("windows", "🪟", "Windows-Version", "/settings/windows", [

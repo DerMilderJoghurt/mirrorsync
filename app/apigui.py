@@ -2900,7 +2900,19 @@ def a_update_bot(a):
 ENV_ID = {"env_id": S(STR, "ID der Umgebung (siehe list_environments)")}
 ENV_PROPS = {"name": S(STR), "url": S(STR, "Adresse der anderen Instanz, z. B. http://192.168.1.20:8080"),
              "token": S(STR, "API-Key der anderen Instanz (msk_…), dort mit der Option central"),
-             "verify_tls": S(BOOL, "TLS-Zertifikat prüfen (Standard an)")}
+             "verify_tls": S(BOOL, "TLS-Zertifikat prüfen (Standard an)"),
+             # Offline-Kopie und Abgleich (seit 1.60.5)
+             "offline_copy": S(BOOL, "Komplette Offline-Kopie der Umgebung hier speichern (Standard an)"),
+             "copy_areas": {"type": "array", "items": {"type": "string", "enum": ["dashboard", "jobs", "remotes", "schedules",
+                                                                                   "notify", "settings", "users", "logs"]},
+                            "description": "Bereiche der Offline-Kopie (Standard alle): dashboard, jobs, remotes, schedules, "
+                                           "notify (Benachrichtigungen, Vorlagen, Webhooks, Bot), settings, users (Benutzer, "
+                                           "Rollen, Gruppen), logs"},
+             "sync_every": S(INT, "Wie oft abgleichen, in Minuten: 1, 5, 15, 30, 60, 1440 oder 0 = nur von Hand (Standard 5)",
+                             enum=[1, 5, 15, 30, 60, 1440, 0]),
+             "conflict": S(STR, "Wenn dasselbe Teil auf beiden Seiten geändert wurde: ask = nachfragen (Standard), mine = "
+                                "meine Änderung gewinnt, theirs = Umgebung gewinnt", enum=["ask", "mine", "theirs"]),
+             "sync_on_reconnect": S(BOOL, "Sofort abgleichen, sobald die Umgebung wieder erreichbar ist (Standard an)")}
 
 
 def _env(eid):
@@ -2913,7 +2925,9 @@ def _env(eid):
 @action("list_environments", "GET", "/environments", "envs.view", "Umgebungen",
         "Umgebungen: weitere MirrorSync-Instanzen (Docker oder Windows), die diese Instanz als Zentrale bedient. Je Umgebung "
         "online (erreichbar), refused (Key abgelehnt), version, last_ok, last_error, pending (ausstehende Änderungen), failed "
-        "und cached_pages (offline verfügbare Seiten). default = Standard-Umgebung nach der Anmeldung (leer = diese Instanz).", ro=True)
+        "und cached_pages (offline verfügbare Seiten). Offline-Kopie: offline_copy, copy_areas, copy_ts (Stand), copy_pages, "
+        "copy_counts, copy_running; Abgleich: sync_every (Minuten, 0 = von Hand), conflict (ask/mine/theirs), "
+        "sync_on_reconnect, last_sync, conflicts. default = Standard-Umgebung nach der Anmeldung (leer = diese Instanz).", ro=True)
 def a_list_envs(a):
     return {"environments": core.envs.all_views(), "central_name": core.envs.central_name(), "default": core.envs.default_id()}
 
@@ -2929,7 +2943,8 @@ def a_default_env(a):
 
 
 @action("get_environment", "GET", "/environments/{env_id}", "envs.view", "Umgebungen",
-        "Eine Umgebung mit der Liste ihrer Änderungen (queue: ausstehend, fehlgeschlagen mit Meldung, zuletzt übertragen).",
+        "Eine Umgebung mit der Liste ihrer Änderungen (queue: ausstehend, conflict mit diff = beide Fassungen nebeneinander "
+        "(before, theirs, mine), fehlgeschlagen mit Meldung, zuletzt übertragen).",
         ENV_ID, ["env_id"], ro=True)
 def a_get_env(a):
     return core.envs.view(a["env_id"], _env(a["env_id"]), with_queue=True)
@@ -2940,6 +2955,18 @@ def _env_form(a, action, eid=None, cur=None):
             "token": a.get("token") or ""}
     if _bool(a["verify_tls"]) if "verify_tls" in a else (cur or {}).get("verify", True):
         form["verify"] = "on"
+    o = core.envs.opts(cur)
+    if "copy_areas" in a and not isinstance(a["copy_areas"], list):
+        raise ApiError(400, _t("copy_areas muss eine Liste sein."))
+    bad = [x for x in a.get("copy_areas") or [] if x not in core.envs.AREAS]
+    if bad:
+        raise ApiError(400, _t("Unbekannter Bereich: {0}", bad[0]))
+    form.update(opts_form="1", sync_every=str(a.get("sync_every", o["sync_every"])), conflict=a.get("conflict", o["conflict"]))
+    for k in ("offline_copy", "sync_on_reconnect"):
+        if _bool(a[k]) if k in a else o[k]:
+            form[k] = "on"
+    for k in a.get("copy_areas", o["copy_areas"]):
+        form["copy_area_" + k] = "on"
     if eid:
         form["env"] = eid
     return form
@@ -2947,7 +2974,8 @@ def _env_form(a, action, eid=None, cur=None):
 
 @action("create_environment", "POST", "/environments", "envs.manage", "Umgebungen",
         "Umgebung hinzufügen und gleich verbinden. Pflicht: name, url, token (API-Key der anderen Instanz mit der Option "
-        "„Zentrale darf die Weboberfläche bedienen“).", ENV_PROPS, ["name", "url", "token"])
+        "„Zentrale darf die Weboberfläche bedienen“). Danach wird die komplette Offline-Kopie einmal geladen (offline_copy, "
+        "copy_areas), Abgleich alle sync_every Minuten, Konfliktregel conflict.", ENV_PROPS, ["name", "url", "token"])
 def a_create_env(a):
     _check_keys(a, ENV_PROPS)
     before = set(core.envs.load())
@@ -2959,7 +2987,8 @@ def a_create_env(a):
 
 
 @action("update_environment", "PATCH", "/environments/{env_id}", "envs.manage", "Umgebungen",
-        "Umgebung ändern (name, url, token, verify_tls); nicht angegebene Felder bleiben, leerer token behält den bisherigen.",
+        "Umgebung ändern (name, url, token, verify_tls, offline_copy, copy_areas, sync_every, conflict, sync_on_reconnect); "
+        "nicht angegebene Felder bleiben, leerer token behält den bisherigen.",
         dict(ENV_ID, **ENV_PROPS), ["env_id"])
 def a_update_env(a):
     eid = a.pop("env_id")
@@ -2978,7 +3007,9 @@ def a_delete_env(a):
 
 
 @action("sync_environment", "POST", "/environments/{env_id}/sync", "envs.manage", "Umgebungen",
-        "Verbindung zur Umgebung prüfen und ausstehende Änderungen jetzt übertragen. Liefert sent, failed, pending.",
+        "Abgleich jetzt: Verbindung prüfen, ausstehende Änderungen übertragen und danach die Offline-Kopie im Hintergrund neu "
+        "laden. Liefert sent, failed, pending, conflicts (warten auf Entscheidung, siehe resolve_environment_conflict) und "
+        "copy_started.",
         ENV_ID, ["env_id"])
 def a_sync_env(a):
     _env(a["env_id"])
@@ -3001,6 +3032,27 @@ def a_discard_env(a):
 def a_retry_env(a):
     _env(a["env_id"])
     return ok(gui("POST", "/settings/environments", form={"action": "retry", "env": a["env_id"], "item": a.get("item_id") or ""}))
+
+
+@action("refresh_environment_copy", "POST", "/environments/{env_id}/refresh", "envs.manage", "Umgebungen",
+        "Offline-Kopie der Umgebung jetzt neu laden (im Hintergrund, Stand danach in get_environment: copy_ts).",
+        ENV_ID, ["env_id"])
+def a_refresh_env(a):
+    _env(a["env_id"])
+    return ok(gui("POST", "/settings/environments", form={"action": "refresh", "env": a["env_id"]}),
+              copy_running=core.envs.copy_running(a["env_id"]))
+
+
+@action("resolve_environment_conflict", "POST", "/environments/{env_id}/resolve", "envs.manage", "Umgebungen",
+        "Konflikt einer vorgemerkten Änderung entscheiden (dasselbe Teil wurde auch in der Umgebung geändert): item_id aus "
+        "get_environment, keep = mine (meine Änderung senden) oder theirs (verwerfen, die Umgebung behält ihren Stand).",
+        dict(ENV_ID, item_id=S(STR), keep=S(STR, enum=["mine", "theirs"])), ["env_id", "item_id", "keep"])
+def a_resolve_env(a):
+    _env(a["env_id"])
+    if a.get("keep") not in ("mine", "theirs"):
+        raise ApiError(400, _t("keep muss mine oder theirs sein."))
+    return ok(gui("POST", "/settings/environments", form={"action": "resolve", "env": a["env_id"], "item": a["item_id"],
+                                                          "keep": a["keep"]}), conflicts=core.envs.conflicts(a["env_id"]))
 
 
 @action("call_environment", "POST", "/environments/{env_id}/call", "envs.view", "Umgebungen",

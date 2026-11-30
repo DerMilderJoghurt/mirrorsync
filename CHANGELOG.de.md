@@ -3,6 +3,28 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.5 – 2026-11-30
+**Neu: Umgebungen komplett offline bearbeiten**
+- **Bearbeiten-Fenster im Vordergrund**: **Bearbeiten** und **＋ Umgebung hinzufügen** öffnen ein Fenster mit Zustand
+  (verbunden/nicht erreichbar, Stand der Offline-Kopie, wartende Änderungen, Konflikte), Verbindung mit
+  **🔌 Verbindung testen** (ohne zu speichern), Offline-Kopie und Abgleich. Entfernen geht auch im Fenster.
+- **Komplette Offline-Kopie** je Umgebung (Standard an): Die Zentrale lädt alle Seiten der gewählten Bereiche, jeder mit
+  eigenem Haken: Dashboard & Statistik, Aufgaben & Aufgaben-Gruppen, Speicherorte, Zeitpläne, Benachrichtigungen &
+  Vorlagen, Webhooks, Bot, Einstellungen, Benutzer, Rollen & Gruppen, Verlauf & Logs. Beim Hinzufügen wird die Umgebung
+  einmal komplett geladen. Offline lässt sich alles öffnen und bearbeiten, nicht nur zuletzt besuchte Seiten. Offline
+  geänderte Formulare zeigen die vorgemerkten Werte schon eingetragen. **↻ Jetzt neu laden** holt die Kopie sofort.
+- **Wie oft synchronisieren**: jede Minute, alle 5 (Standard), 15 oder 30 Minuten, stündlich, täglich oder nur von Hand.
+  Ein Abgleich sendet zuerst die vorgemerkten Änderungen und lädt danach die Offline-Kopie neu. Optional sofort abgleichen,
+  sobald die Umgebung wieder erreichbar ist.
+- **Konflikte**, wenn auf beiden Seiten etwas geändert wurde: Änderungen an verschiedenen Teilen gehen beide durch. Wurde
+  dasselbe Teil (dasselbe Formular) auch in der Umgebung geändert, gilt die Regel **Nachfragen** (Standard, beide
+  Fassungen nebeneinander, nichts wird überschrieben, bis du **Meine senden** oder **Umgebung behalten** wählst),
+  **Meine Änderung gewinnt** oder **Umgebung gewinnt**.
+- API und MCP: `create_environment`/`update_environment` mit `offline_copy`, `copy_areas`, `sync_every`, `conflict`,
+  `sync_on_reconnect`; neu `refresh_environment_copy` und `resolve_environment_conflict`; `get_environment` zeigt bei
+  Konflikten beide Fassungen (`diff`), `sync_environment` liefert `conflicts`. Recht `envs.manage` umfasst das. Hilfe und
+  alle Sprachen ergänzt.
+
 ## 1.60.4 – 2026-11-29
 **Behoben**
 - Home Assistant zeigte bei der **Update-Entität** „Unbekannt“: Home Assistant akzeptiert in der Update-Meldung nur

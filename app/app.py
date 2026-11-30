@@ -8554,7 +8554,17 @@ def env_form_check(f, eid=None):
     own = request.host_url.rstrip("/")
     if url.rstrip("/") == own:
         return None, "Das ist die Adresse dieser Instanz."
-    return {"name": name, "url": url, "token": tok, "verify": bool(f.get("verify"))}, None
+    # Offline-Kopie und Abgleich (seit 1.60.5); fehlen die Felder (aeltere Formulare/API), bleibt der bisherige Stand
+    o = {}
+    if f.get("opts_form"):
+        o = {"offline_copy": bool(f.get("offline_copy")), "copy_areas": [a for a in envs.AREAS if f.get("copy_area_" + a)],
+             "sync_every": f.get("sync_every", "5"), "conflict": f.get("conflict", "ask"),
+             "sync_on_reconnect": bool(f.get("sync_on_reconnect"))}
+    try:
+        o = envs.clean_opts(o)
+    except ValueError as e:
+        return None, str(e)
+    return {"name": name, "url": url, "token": tok, "verify": bool(f.get("verify")), "opts": o}, None
 
 
 @app.route("/environments", methods=["GET", "POST"])
@@ -8565,30 +8575,48 @@ def environments_page():
 
 @app.route("/settings/environments", methods=["GET", "POST"])
 def environments_settings(standalone=False):
-    msg = err = None
+    msg = err = open_dlg = None
     if request.method == "POST":
         if not can("envs.manage"):
             return render_template("denied.html", perm=roles.PERM_LABELS.get("envs.manage")), 403
         f = request.form
         act, eid = f.get("action") or "", f.get("env") or ""
         env = envs.get(eid)
+        if act == "test":   # Knopf „Verbindung testen“ im Bearbeiten-Fenster (seit 1.60.5), speichert nichts
+            url = envs.clean_url(f.get("url"))
+            tok = (f.get("token") or "").strip() or (envs.token(env) if env else "")
+            if not url:
+                return {"ok": False, "error": i18n.t("Adresse bitte mit http:// oder https:// angeben, z. B. http://192.168.1.20:8080")}
+            if not tok:
+                return {"ok": False, "error": i18n.t("Bitte den API-Key eintragen.")}
+            ok, info = envs.probe(url, tok, bool(f.get("verify")))
+            return {"ok": ok, "version": info if ok else "", "message": i18n.t("Verbunden (v{0}).", info) if ok else info}
         if act in ("add", "edit"):
             v, err = env_form_check(f, eid if act == "edit" else None)
             if not err and act == "add":
-                eid = envs.create(v["name"], v["url"], v["token"], v["verify"], g.user)
+                eid = envs.create(v["name"], v["url"], v["token"], v["verify"], g.user, **v["opts"])
                 ok, info = envs.check(eid)
                 audit_add("system", "Umgebung hinzugefügt", v["name"], detail=v["url"])
                 if ok:
                     msg = i18n.t("Umgebung „{0}“ hinzugefügt, verbunden (v{1}).", v["name"], info)
+                    if envs.refresh_copy_bg(eid):
+                        msg += " " + i18n.t("Die komplette Offline-Kopie wird jetzt im Hintergrund geladen.")
                 else:
                     msg = i18n.t("Umgebung „{0}“ hinzugefügt, aber noch keine Verbindung: {1}", v["name"], info)
             elif not err and env:
-                envs.edit(eid, v["name"], v["url"], v["token"] or None, v["verify"])
+                envs.edit(eid, v["name"], v["url"], v["token"] or None, v["verify"], **v["opts"])
                 ok, info = envs.check(eid)
                 audit_add("system", "Umgebung geändert", v["name"], detail=v["url"])
                 msg = i18n.t("Gespeichert, verbunden (v{0}).", info) if ok else i18n.t("Gespeichert, aber keine Verbindung: {0}", info)
+                cur_o = envs.opts(envs.get(eid))
+                if ok and cur_o["offline_copy"] and (not envs.get(eid).get("copy_ts") or v["opts"].get("copy_areas") != envs.opts(env)["copy_areas"]):
+                    envs.refresh_copy_bg(eid)
+                if not cur_o["offline_copy"] and envs.opts(env)["offline_copy"]:
+                    envs.drop_copy(eid)
             elif not err:
                 err = "Diese Umgebung gibt es nicht."
+            if err:
+                open_dlg = eid if act == "edit" else "new"
         elif act == "default_env":
             de = f.get("default") or ""
             if de and not envs.get(de):
@@ -8619,8 +8647,36 @@ def environments_settings(standalone=False):
             r = envs.sync(eid)
             if r["ok"]:
                 msg = i18n.t("{0} übertragen, {1} fehlgeschlagen, {2} noch offen.", r["sent"], r["failed"], r["pending"])
+                if r.get("conflicts"):
+                    msg += " " + i18n.t("{0} Konflikte warten auf deine Entscheidung.", r["conflicts"])
+                if r.get("copy_started"):
+                    msg += " " + i18n.t("Die Offline-Kopie wird im Hintergrund neu geladen.")
             else:
                 err = i18n.t("Keine Verbindung: {0}", r["error"])
+        elif act == "refresh":
+            if not envs.opts(env)["offline_copy"]:
+                err = "Die Offline-Kopie ist für diese Umgebung aus."
+            elif envs.copy_running(eid):
+                msg = "Die Offline-Kopie wird gerade geladen."
+            else:
+                ok, info = envs.check(eid)
+                if ok:
+                    envs.refresh_copy_bg(eid)
+                    msg = "Die Offline-Kopie wird im Hintergrund neu geladen."
+                else:
+                    err = i18n.t("Keine Verbindung: {0}", info)
+        elif act == "resolve":
+            keep = f.get("keep") if f.get("keep") in ("mine", "theirs") else ""
+            if not keep or not envs.resolve(eid, f.get("item") or "", keep):
+                err = "Diesen Konflikt gibt es nicht (mehr)."
+            else:
+                audit_add("system", "Konflikt bei Umgebung entschieden", env["name"],
+                          detail=i18n.t("Meine Änderung gesendet") if keep == "mine" else i18n.t("Stand der Umgebung behalten"))
+                if keep == "mine":
+                    threading.Thread(target=envs.sync, args=(eid,), daemon=True).start()
+                    msg = "Deine Änderung wird übertragen."
+                else:
+                    msg = "Deine Änderung wurde verworfen, die Umgebung behält ihren Stand."
         elif act == "drop":
             n = envs.queue_drop(eid, f.get("item") or None, only_failed=bool(f.get("only_failed")))
             audit_add("system", "Ausstehende Änderungen verworfen", env["name"], detail=str(n))
@@ -8635,7 +8691,8 @@ def environments_settings(standalone=False):
     return render_template("environments.html", envs=rows, msg=msg, err=err, cur=session.get("env") or "",
                            central_name=load_settings().get("env_central_name") or "", own_url=request.host_url.rstrip("/"),
                            env_default=envs.default_id(),
-                           edit=request.args.get("edit") or "", standalone=standalone,
+                           edit=request.args.get("edit") or "", standalone=standalone, open_dlg=open_dlg or "",
+                           areas=[(k, v[0]) for k, v in envs.AREAS.items()], sync_choices=envs.SYNC_CHOICES,
                            base="/environments" if standalone else "/settings/environments")
 
 
@@ -8697,7 +8754,8 @@ def _envs_for_nav():
 
 app.jinja_env.globals["ENVS"] = _envs_for_nav
 # Zahl am Seitenleisten-Punkt „Umgebungen“: nicht erreichbar, abgelehnt oder mit fehlgeschlagenen Änderungen (seit 1.60.0)
-app.jinja_env.globals["ENVS_ALERT"] = lambda: sum(1 for e in _envs_for_nav() if e["online"] is False or e["refused"] or e["failed"])
+app.jinja_env.globals["ENVS_ALERT"] = lambda: sum(1 for e in _envs_for_nav() if e["online"] is False or e["refused"] or e["failed"]
+                                                  or e.get("conflicts"))
 
 
 @app.route("/settings/webhooks", methods=["GET", "POST"])

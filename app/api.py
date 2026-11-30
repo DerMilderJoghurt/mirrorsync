@@ -759,7 +759,10 @@ def mcp_handle(msg):
                 "Telegram- und Discord-Bot mit update_bot.") + " " + core.i18n.translate(
                 "Weitere MirrorSync-Instanzen (Umgebungen) mit list_environments, REST-Aufrufe dorthin mit call_environment "
                 "(offline werden Änderungen vorgemerkt), ausstehende Änderungen mit sync_environment übertragen. Verhalten beim "
-                "Programmstart mit get_startup_check und update_startup_check.")}}
+                "Programmstart mit get_startup_check und update_startup_check.") + " " + core.i18n.translate(
+                "Jede Umgebung hat eine komplette Offline-Kopie (offline_copy, copy_areas, Abgleich alle sync_every Minuten): neu "
+                "laden mit refresh_environment_copy, Konflikte (dasselbe Teil auf beiden Seiten geändert) mit "
+                "resolve_environment_conflict entscheiden.")}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": rid, "result": {}}
     if method == "tools/list":

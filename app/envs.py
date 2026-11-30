@@ -10,11 +10,19 @@ Ist die Umgebung nicht erreichbar:
 - Aenderungen (Formulare, POST) werden als "ausstehend" gespeichert und beim naechsten Kontakt der Reihe nach
   uebertragen. Aktionen, die nur jetzt Sinn haben (starten, testen, durchsuchen, Dateien ...), werden abgelehnt.
 Ein Hintergrund-Thread prueft regelmaessig die Erreichbarkeit und uebertraegt ausstehende Aenderungen.
+
+Offline-Kopie (seit 1.60.5): Je Umgebung laedt die Zentrale im eingestellten Takt (sync_every Minuten) alle Seiten der
+gewaehlten Bereiche (Dashboard, Aufgaben, Speicherorte ...) in den Zwischenspeicher, nicht nur die zuletzt besuchten.
+Offline geoeffnete Formulare zeigen vorgemerkte Aenderungen schon eingetragen. Beim Abgleich wird je Formular geprueft,
+ob sich dasselbe Teil inzwischen auch in der Umgebung geaendert hat (Konflikt): nachfragen (ask), meine Aenderung
+gewinnt (mine) oder die Umgebung gewinnt (theirs).
 """
+import collections
 import base64
 import gzip
 import hashlib
 import html
+import html.parser
 import json
 import os
 import re
@@ -35,7 +43,28 @@ _JARS_MAX = 200
 CHECK_EVERY = 60     # Sekunden zwischen zwei Pruefungen je Umgebung
 QUEUE_MAX = 500      # ausstehende Aenderungen je Umgebung
 BODY_MAX = 8 * 1024 * 1024
-CACHE_PAGES = 200
+CACHE_PAGES = 3000   # seit 1.60.5: Platz fuer die komplette Offline-Kopie
+COPY_MAX = 1500      # Seiten je Abgleich der Offline-Kopie
+COPY_LOGS_MAX = 200  # davon hoechstens fuer Verlauf und Logs
+SYNC_CHOICES = (1, 5, 15, 30, 60, 1440, 0)   # Minuten, 0 = nur von Hand
+CONFLICT_CHOICES = ("ask", "mine", "theirs")
+# Bereiche der Offline-Kopie: Schluessel -> (Anzeige, Startseiten, erlaubte Pfade)
+AREAS = collections.OrderedDict([
+    ("dashboard", ("Dashboard & Statistik", ["/dashboard", "/stats"], [r"^/dashboard$", r"^/stats$"])),
+    ("jobs", ("Aufgaben & Aufgaben-Gruppen", ["/", "/jobgroups"], [r"^/$", r"^/job/[^/]+$", r"^/jobgroups$"])),
+    ("remotes", ("Speicherorte", ["/remotes"], [r"^/remotes$", r"^/remotes/[^/]+/edit$"])),
+    ("schedules", ("Zeitpläne", ["/schedules", "/schedules/data"], [r"^/schedules$", r"^/schedules/data$"])),
+    ("notify", ("Benachrichtigungen & Vorlagen, Webhooks, Bot", ["/settings", "/settings/webhooks", "/settings/bot"],
+                [r"^/settings$", r"^/settings/webhooks$", r"^/settings/bot$"])),
+    ("settings", ("Einstellungen", ["/settings/general", "/settings/security", "/settings/updates", "/settings/restart",
+                                    "/settings/logs", "/settings/monitoring", "/settings/network", "/settings/maintenance",
+                                    "/settings/mqtt", "/settings/access", "/settings/api", "/settings/backup", "/settings/windows"],
+                  [r"^/settings/(general|security|updates|restart|logs|monitoring|network|maintenance|mqtt|access|api|backup|windows)$",
+                   r"^/settings/api/[^/]+/edit$"])),
+    ("users", ("Benutzer, Rollen & Gruppen", ["/users", "/roles", "/groups"],
+               [r"^/users$", r"^/users/[^/]+/edit$", r"^/roles$", r"^/roles/[^/]+/edit$", r"^/groups$", r"^/groups/[^/]+/edit$"])),
+    ("logs", ("Verlauf & Logs", ["/audit", "/users/log"], [r"^/audit$", r"^/users/log$", r"^/job/[^/]+/log$", r"^/job/[^/]+/run/[^/]+$"])),
+])
 CACHE_ITEM_MAX = 2 * 1024 * 1024
 CONNECT_TIMEOUT = 6
 READ_TIMEOUT = 300
@@ -92,7 +121,43 @@ def token(env):
         return ""
 
 
-def create(name, url, tok, verify=True, by=""):
+def opts(env):
+    """Einstellungen der Offline-Kopie und des Abgleichs (mit Standardwerten fuer Umgebungen von vor 1.60.5)."""
+    env = env or {}
+    every = env.get("sync_every", 5)
+    areas = env.get("copy_areas")
+    return {"offline_copy": bool(env.get("offline_copy", True)),
+            "copy_areas": [a for a in AREAS if a in areas] if isinstance(areas, list) else list(AREAS),
+            "sync_every": int(every) if str(every).isdigit() and int(every) in SYNC_CHOICES else 5,
+            "conflict": env.get("conflict") if env.get("conflict") in CONFLICT_CHOICES else "ask",
+            "sync_on_reconnect": bool(env.get("sync_on_reconnect", True))}
+
+
+def clean_opts(o):
+    """Eingaben (Formular/API) pruefen; liefert nur gueltige Schluessel."""
+    out = {}
+    if "offline_copy" in o:
+        out["offline_copy"] = bool(o["offline_copy"])
+    if "copy_areas" in o:
+        out["copy_areas"] = [a for a in AREAS if a in (o["copy_areas"] or [])]
+    if "sync_every" in o:
+        try:
+            v = int(o["sync_every"])
+        except (TypeError, ValueError):
+            v = -1
+        if v not in SYNC_CHOICES:
+            raise ValueError(core.i18n.t("Ungültiger Abstand für den Abgleich."))
+        out["sync_every"] = v
+    if "conflict" in o:
+        if o["conflict"] not in CONFLICT_CHOICES:
+            raise ValueError(core.i18n.t("Ungültige Konfliktregel (ask, mine oder theirs)."))
+        out["conflict"] = o["conflict"]
+    if "sync_on_reconnect" in o:
+        out["sync_on_reconnect"] = bool(o["sync_on_reconnect"])
+    return out
+
+
+def create(name, url, tok, verify=True, by="", **o):
     with _lock:
         data = load()
         eid = secrets.token_hex(4)
@@ -101,12 +166,14 @@ def create(name, url, tok, verify=True, by=""):
         data[eid] = {"name": name, "url": url, "token": core.api.seal(tok), "verify": bool(verify),
                      "created": time.strftime("%Y-%m-%d %H:%M:%S"), "by": by, "online": None, "last_ok": "",
                      "last_check": "", "last_error": "", "version": "", "hint": tok[:12]}
+        data[eid].update(opts({}))
+        data[eid].update(clean_opts(o))
         save(data)
         return eid
 
 
-def edit(eid, name=None, url=None, tok=None, verify=None):
-    kw = {}
+def edit(eid, name=None, url=None, tok=None, verify=None, **o):
+    kw = clean_opts(o)
     if name is not None:
         kw["name"] = name
     if url is not None:
@@ -126,6 +193,7 @@ def delete(eid):
         save(data)
         core.DB.set_meta(f"env_queue:{eid}", "[]")
         _cache_drop(eid)
+        _running.discard(eid)
         for k in [k for k in _jars if k[1] == eid]:
             _jars.pop(k, None)
         return True
@@ -170,6 +238,9 @@ def queue_view(eid):
     for x in queue(eid):
         y = {k: x.get(k) for k in ("id", "ts", "by", "method", "path", "query", "label", "status", "error", "tries", "done", "source")}
         y["size"] = len(base64.b64decode(x.get("body") or ""))
+        if x.get("status") == "conflict":   # beide Fassungen nebeneinander (seit 1.60.5)
+            y["diff"] = _diff(x.get("base_fields"), _body_fields(x), x.get("theirs"))
+            y["base_ts"] = x.get("base_ts", "")
         out.append(y)
     return out
 
@@ -188,7 +259,7 @@ def queue_retry(eid, item_id=None):
         n = 0
         for x in q:
             if x.get("status") == "failed" and (item_id is None or x.get("id") == item_id):
-                x.update(status="pending", error="")
+                x.update(status="pending", error="", base=None)   # erneut = bewusst senden, ohne Konfliktpruefung
                 n += 1
         _save_queue(eid, q)
         return n
@@ -338,7 +409,9 @@ def flush(eid, limit=None):
     env = get(eid)
     if not env:
         return 0, 0, 0
-    sent = bad = 0
+    sent = bad = held = 0
+    policy = opts(env)["conflict"]
+    sent_paths, blocked = set(), {x.get("path") for x in queue(eid) if x.get("status") == "conflict"}
     with _lock:
         q = queue(eid)
     for item in q:
@@ -347,6 +420,37 @@ def flush(eid, limit=None):
         if limit is not None and sent + bad >= limit:
             break
         url = env["url"] + item["path"] + (("?" + item["query"]) if item.get("query") else "")
+        if item.get("path") in blocked:
+            continue   # erst den Konflikt davor entscheiden, damit die Reihenfolge stimmt
+        if item.get("base") and not item.get("force") and item["path"] not in sent_paths and policy != "mine":
+            # Konflikt? Hat sich dasselbe Formular in der Umgebung seit der Offline-Kopie geaendert?
+            try:
+                cur = requests.get(url, headers=_headers(env, "System", core.i18n.default_lang), timeout=(CONNECT_TIMEOUT, 60),
+                                   verify=env.get("verify", True), allow_redirects=False)
+            except Exception as e:  # noqa: BLE001 - wieder offline
+                _update(eid, online=False, last_error=_neterr(e), last_check=time.strftime("%Y-%m-%d %H:%M:%S"))
+                break
+            mine = _body_fields(item) or {}
+            theirs = _fields_of(cur.content, item["path"], mine) if cur.status_code == 200 and \
+                cur.headers.get("Content-Type", "").startswith("text/html") else None
+            if theirs is not None and _fields_hash(theirs) != item["base"]:
+                if policy == "theirs":
+                    _mark(eid, item["id"], "failed", core.i18n.t("Nicht übertragen: In der Umgebung wurde dasselbe inzwischen "
+                                                                 "geändert (Regel „Umgebung gewinnt“)."), tries=True)
+                    bad += 1
+                else:
+                    with _lock:
+                        qq = queue(eid)
+                        for x in qq:
+                            if x.get("id") == item["id"]:
+                                x.update(status="conflict", theirs=theirs, error=core.i18n.t(
+                                    "Konflikt: In der Umgebung wurde dasselbe inzwischen geändert. Bitte entscheiden."))
+                        _save_queue(eid, qq)
+                    held += 1
+                    blocked.add(item["path"])
+                    core.audit_add("system", "Konflikt bei Umgebung", env["name"], detail=item.get("label") or item["path"],
+                                   user="System")
+                continue
         h = _headers(env, item.get("by", ""), core.i18n.default_lang)
         h["X-MirrorSync-Replay"] = "1"
         if item.get("ctype"):
@@ -378,10 +482,12 @@ def flush(eid, limit=None):
             bad += 1
         else:
             _mark(eid, item["id"], "done")
+            sent_paths.add(item.get("path"))
             sent += 1
-    if sent or bad:
+    if sent or bad or held:
         core.audit_add("system", "Umgebung synchronisiert", env["name"], user="System",
-                       detail=core.i18n.t("{0} übertragen, {1} fehlgeschlagen", sent, bad))
+                       detail=core.i18n.t("{0} übertragen, {1} fehlgeschlagen", sent, bad)
+                       + (" · " + core.i18n.t("{0} Konflikte", held) if held else ""))
     return sent, bad, pending(eid)
 
 
@@ -402,11 +508,15 @@ def _mark(eid, item_id, status, error="", tries=False):
 
 
 def sync(eid):
-    ok, info = check(eid)
-    if not ok:
-        return {"ok": False, "online": bool((get(eid) or {}).get("online")), "error": info, "pending": pending(eid)}
-    s, b, p = flush(eid)
-    return {"ok": True, "online": True, "version": info, "sent": s, "failed": b, "pending": p}
+    """Knopf „Synchronisieren“: Aenderungen senden und die Offline-Kopie neu laden (seit 1.60.5)."""
+    return full_sync(eid)
+
+
+def _ago(stamp):
+    try:
+        return time.time() - time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M:%S"))
+    except (TypeError, ValueError):
+        return None
 
 
 def _loop():
@@ -414,12 +524,20 @@ def _loop():
     while True:
         try:
             for eid, env in list(load().items()):
-                last = env.get("last_check") or ""
-                due = not last or time.time() - time.mktime(time.strptime(last, "%Y-%m-%d %H:%M:%S")) >= CHECK_EVERY
+                last = _ago(env.get("last_check"))
+                due = last is None or last >= CHECK_EVERY
                 if due or (pending(eid) and env.get("online") is False):
+                    was = env.get("online")
                     ok, _ = check(eid)
-                    if ok and pending(eid):
-                        flush(eid)
+                    if not ok:
+                        continue
+                    o = opts(env)
+                    since = _ago(env.get("last_sync"))
+                    every = o["sync_every"] * 60
+                    back = was is False and o["sync_on_reconnect"]
+                    first = o["offline_copy"] and not env.get("copy_ts") and not copy_running(eid)
+                    if back or first or (every and (since is None or since >= every)):
+                        threading.Thread(target=full_sync, args=(eid,), daemon=True, name=f"envsync-{eid}").start()
         except Exception as e:  # noqa: BLE001
             print(f"Umgebungen: {e}", flush=True)
         time.sleep(20)
@@ -430,6 +548,376 @@ def start():
         print("Umgebungen: Python-Paket requests fehlt.", flush=True)
         return
     threading.Thread(target=_loop, daemon=True, name="envs").start()
+
+
+# ---------------------------------------------------------------- Formulare (vorgemerkte Aenderungen, Konflikte; seit 1.60.5)
+class _FormParser(html.parser.HTMLParser):
+    """Sammelt alle Formulare einer Seite: Methode, Ziel und die Werte, die ein Browser senden wuerde."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.forms, self._f, self._sel, self._ta, self._opt = [], None, None, None, None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v if v is not None else "") for k, v in attrs}
+        if tag == "form":
+            self._f = {"method": (a.get("method") or "get").lower(), "action": a.get("action", ""), "fields": {}}
+            self.forms.append(self._f)
+            return
+        if self._f is None or "disabled" in a:
+            return
+        name = a.get("name")
+        if tag == "input" and name:
+            typ = (a.get("type") or "text").lower()
+            if typ in ("submit", "button", "file", "image", "reset", "password"):
+                return
+            if typ in ("checkbox", "radio"):
+                self._f["fields"].setdefault(name, [])
+                if "checked" in a:
+                    self._f["fields"][name].append(a.get("value", "on"))
+            else:
+                self._f["fields"].setdefault(name, []).append(a.get("value", ""))
+        elif tag == "select" and name:
+            self._sel = {"name": name, "multi": "multiple" in a, "vals": [], "first": None}
+        elif tag == "option" and self._sel is not None:
+            self._opt = {"value": a.get("value"), "text": "", "selected": "selected" in a}
+        elif tag == "textarea" and name:
+            self._ta = [name, ""]
+
+    def handle_data(self, data):
+        if self._opt is not None:
+            self._opt["text"] += data
+        if self._ta is not None:
+            self._ta[1] += data
+
+    def _close_opt(self):
+        o, self._opt = self._opt, None
+        if o is None or self._sel is None:
+            return
+        v = o["value"] if o["value"] is not None else o["text"].strip()
+        if self._sel["first"] is None:
+            self._sel["first"] = v
+        if o["selected"]:
+            self._sel["vals"].append(v)
+
+    def handle_endtag(self, tag):
+        if tag == "option":
+            self._close_opt()
+        elif tag == "select" and self._sel is not None:
+            self._close_opt()
+            s, self._sel = self._sel, None
+            vals = s["vals"] or ([] if s["multi"] or s["first"] is None else [s["first"]])
+            if self._f is not None:
+                self._f["fields"].setdefault(s["name"], []).extend(vals)
+        elif tag == "textarea" and self._ta is not None:
+            name, val = self._ta
+            self._ta = None
+            if self._f is not None:
+                self._f["fields"].setdefault(name, []).append(val.lstrip("\n"))
+        elif tag == "form":
+            self._f = None
+
+
+def _forms(data):
+    p = _FormParser()
+    try:
+        p.feed(data.decode("utf-8", "replace") if isinstance(data, bytes) else data)
+        p.close()
+    except Exception:  # noqa: BLE001 - kaputtes HTML: keine Formulare
+        return []
+    return p.forms
+
+
+def _body_fields(item):
+    """Formularwerte einer vorgemerkten Aenderung (nur application/x-www-form-urlencoded)."""
+    if not (item.get("ctype") or "").startswith("application/x-www-form-urlencoded"):
+        return None
+    try:
+        raw = base64.b64decode(item.get("body") or "").decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    out = {}
+    for k, v in urllib.parse.parse_qsl(raw, keep_blank_values=True):
+        out.setdefault(k, []).append(v)
+    return out
+
+
+def _pick_form(forms, path, fields):
+    """Das Formular, das zu einer Aenderung gehoert: POST an denselben Pfad, die meisten gleichen Feldnamen und
+    dieselben versteckten Werte (z. B. section=lang auf Seiten mit mehreren Formularen)."""
+    best, score = None, 0
+    for f in forms:
+        if f["method"] != "post":
+            continue
+        act = urllib.parse.urlsplit(html.unescape(f["action"] or "")).path or path
+        if act != path:
+            continue
+        names = set(f["fields"])
+        hit = len(names & set(fields))
+        if not hit:
+            continue
+        # gleicher "Schalter" (action/section) ist Pflicht, wenn das Formular einen hat
+        if any(k in f["fields"] and k in fields and f["fields"][k][:1] != fields[k][:1] for k in ("action", "section")):
+            continue
+        sc = hit * 10 - len(names - set(fields)) - len(set(fields) - names)
+        if sc > score:
+            best, score = f, sc
+    return best
+
+
+def _fields_of(data, path, fields):
+    f = _pick_form(_forms(data), path, fields)
+    if not f:
+        return None
+    # nur die Felder vergleichen, die die Aenderung auch sendet (oder die ein Haken ist, der fehlt = aus)
+    return {k: v for k, v in f["fields"].items() if k in fields or not v}
+
+
+def _fields_hash(fields):
+    return hashlib.sha1(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16] if fields else ""
+
+
+_ATTR = re.compile(r'''\s([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?''')
+
+
+def _attrs(tag):
+    return {m.group(1).lower(): html.unescape((m.group(2) or "").strip("\"'")) for m in _ATTR.finditer(tag)}
+
+
+def _set_attr(tag, name, value):
+    """Attribut setzen (value=None: entfernen)."""
+    tag = re.sub(r'''\s%s(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?(?=[\s/>])''' % name, "", tag, flags=re.I)
+    if value is None:
+        return tag
+    end = tag.rstrip()
+    cut = len(end) - (2 if end.endswith("/>") else 1)
+    attr = f' {name}' if value is True else f' {name}="{html.escape(str(value), quote=True)}"'
+    return end[:cut] + attr + end[cut:]
+
+
+def _prefill(data, path, fields):
+    """Vorgemerkte Werte in das passende Formular der (offline) Seite eintragen. Liefert (html, eingetragen?)."""
+    text = data.decode("utf-8", "replace")
+    spans = [m.span() for m in re.finditer(r"<form\b.*?</form>", text, re.S | re.I)]
+    forms = _forms(text)
+    if len(spans) != len(forms):
+        return data, False
+    f = _pick_form(forms, path, fields)
+    if not f:
+        return data, False
+    a, b = spans[forms.index(f)]
+    part = text[a:b]
+    used = collections.Counter()
+
+    def inp(m):
+        tag = m.group(0)
+        at = _attrs(tag)
+        name, typ = at.get("name"), (at.get("type") or "text").lower()
+        if not name or typ in ("submit", "button", "file", "image", "reset", "password") or "disabled" in at:
+            return tag
+        if typ in ("checkbox", "radio"):
+            return _set_attr(tag, "checked", True if at.get("value", "on") in fields.get(name, []) else None)
+        if name not in fields:
+            return tag
+        vals = fields[name]
+        i = used[name]
+        used[name] += 1
+        return _set_attr(tag, "value", vals[i]) if i < len(vals) else tag
+
+    def sel(m):
+        name = _attrs(m.group(1)).get("name")
+        if not name or name not in fields:
+            return m.group(0)
+        vals = fields[name]
+
+        def opt(o):
+            at = _attrs(o.group(0))
+            v = at.get("value")
+            if v is None:
+                return o.group(0)
+            return _set_attr(o.group(0), "selected", True if v in vals else None)
+        return m.group(1) + re.sub(r"<option\b[^>]*>", opt, m.group(2), flags=re.I) + m.group(3)
+
+    def ta(m):
+        name = _attrs(m.group(1)).get("name")
+        if not name or name not in fields:
+            return m.group(0)
+        return m.group(1) + html.escape(fields[name][0], quote=False) + m.group(3)
+
+    part = re.sub(r"(<select\b[^>]*>)(.*?)(</select>)", sel, part, flags=re.S | re.I)
+    part = re.sub(r"(<textarea\b[^>]*>)(.*?)(</textarea>)", ta, part, flags=re.S | re.I)
+    part = re.sub(r"<input\b[^>]*>", inp, part, flags=re.I)
+    return (text[:a] + part + text[b:]).encode("utf-8"), True
+
+
+def _diff(base, mine, theirs):
+    """Felder, die sich unterscheiden: [{field, before, theirs, mine}] fuer die Anzeige nebeneinander."""
+    out = []
+    for k in sorted(set(base or {}) | set(theirs or {}) | set(mine or {})):
+        b, t, m = (base or {}).get(k, []), (theirs or {}).get(k, []), (mine or {}).get(k, [])
+        if b != t or b != m:
+            if k in ("action", "section", "env", "id"):
+                continue
+            out.append({"field": k, "before": ", ".join(b), "theirs": ", ".join(t), "mine": ", ".join(m)})
+    return out[:60]
+
+
+# ---------------------------------------------------------------- Offline-Kopie (seit 1.60.5)
+_running = set()
+
+
+def copy_running(eid):
+    return eid in _running
+
+
+def refresh_copy(eid):
+    """Alle Seiten der gewaehlten Bereiche aus der Umgebung laden. Liefert ein Ergebnis-dict."""
+    env = get(eid)
+    if not env or requests is None:
+        return {"ok": False, "error": core.i18n.t("Nicht gefunden.")}
+    o = opts(env)
+    if not o["offline_copy"]:
+        return {"ok": False, "error": core.i18n.t("Offline-Kopie ist für diese Umgebung aus.")}
+    with _lock:
+        if eid in _running:
+            return {"ok": True, "running": True}
+        _running.add(eid)
+    t0 = time.time()
+    try:
+        s = requests.Session()
+        s.trust_env = False
+        h = _headers(env, "System", core.i18n.default_lang)
+        h["Accept"] = "text/html,application/json;q=0.9"
+        seen, pages, size, err = set(), 0, 0, ""
+
+        def crawl(seeds, rxs, cap):
+            nonlocal pages, size, err
+            pats = [re.compile(r) for r in rxs]
+            todo = collections.deque(seeds)
+            n = 0
+            while todo and n < cap and pages < COPY_MAX and eid in _running:
+                p = todo.popleft()
+                if p in seen:
+                    continue
+                seen.add(p)
+                try:
+                    r = s.get(env["url"] + p, headers=h, timeout=(CONNECT_TIMEOUT, 60), verify=env.get("verify", True),
+                              allow_redirects=False)
+                except Exception as e:  # noqa: BLE001 - Verbindung weg
+                    err = _neterr(e)
+                    return False
+                if r.status_code != 200:
+                    continue
+                ctype = r.headers.get("Content-Type", "")
+                if not ctype.startswith(("text/html", "application/json")):
+                    continue
+                data = r.content
+                _cache_put(eid, p, ctype, data)
+                pages += 1
+                n += 1
+                size += len(data)
+                if ctype.startswith("text/html"):
+                    for href in re.findall(rb'href="(/[^"]*)"', data):
+                        u = html.unescape(href.decode("utf-8", "replace")).split("#", 1)[0].split("?", 1)[0]
+                        if (u and not u.startswith("//") and u not in seen and not _local_path(u) and not NO_QUEUE.search(u)
+                                and any(x.match(u) for x in pats)):
+                            todo.append(u)
+            return True
+
+        main = [a for a in o["copy_areas"] if a != "logs"]
+        ok = crawl([p for a in main for p in AREAS[a][1]], [r for a in main for r in AREAS[a][2]], COPY_MAX)
+        if ok and "logs" in o["copy_areas"]:
+            seen_main = list(seen)
+            log_rx = AREAS["logs"][2]
+            seeds = AREAS["logs"][1] + [p + "/log" for p in seen_main if re.match(r"^/job/[^/]+$", p) and p != "/job/new"]
+            ok = crawl(seeds, log_rx, COPY_LOGS_MAX)
+        counts = {}
+        if ok:
+            for key, p in (("jobs", "/api/v1/jobs"), ("remotes", "/api/v1/remotes"), ("schedules", "/api/v1/schedules")):
+                try:
+                    r = s.get(env["url"] + p, headers=dict(h, Accept="application/json"), timeout=(CONNECT_TIMEOUT, 60),
+                              verify=env.get("verify", True))
+                    if r.status_code == 200:
+                        _cache_put(eid, p, "application/json", r.content)
+                        js = r.json()
+                        if isinstance(js, dict):
+                            js = next((v for v in js.values() if isinstance(v, list)), [])
+                        counts[key] = len(js) if isinstance(js, list) else 0
+                except Exception:  # noqa: BLE001
+                    pass
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        if not ok:
+            _update(eid, copy_error=err, online=False, last_error=err, last_check=stamp)
+            return {"ok": False, "error": err, "pages": pages}
+        _update(eid, copy_ts=stamp, copy_pages=pages, copy_bytes=size, copy_counts=counts, copy_error="",
+                copy_secs=round(time.time() - t0, 1))
+        return {"ok": True, "pages": pages, "bytes": size, "counts": counts, "seconds": round(time.time() - t0, 1)}
+    finally:
+        _running.discard(eid)
+
+
+def drop_copy(eid):
+    """Offline-Kopie abgeschaltet: gespeicherte Seiten loeschen."""
+    _running.discard(eid)
+    _cache_drop(eid)
+    _update(eid, copy_ts="", copy_pages=0, copy_bytes=0, copy_counts={}, copy_error="")
+
+
+def refresh_copy_bg(eid):
+    if opts(get(eid))["offline_copy"] and eid not in _running:
+        threading.Thread(target=refresh_copy, args=(eid,), daemon=True, name=f"envcopy-{eid}").start()
+        return True
+    return False
+
+
+def full_sync(eid):
+    """Abgleich: Verbindung pruefen, vorgemerkte Aenderungen senden, danach die Offline-Kopie neu laden."""
+    ok, info = check(eid)
+    if not ok:
+        return {"ok": False, "online": bool((get(eid) or {}).get("online")), "error": info, "pending": pending(eid)}
+    s, b, p = flush(eid)
+    _update(eid, last_sync=time.strftime("%Y-%m-%d %H:%M:%S"))
+    copy = refresh_copy_bg(eid)
+    return {"ok": True, "online": True, "version": info, "sent": s, "failed": b, "pending": p,
+            "conflicts": conflicts(eid), "copy_started": copy}
+
+
+def conflicts(eid):
+    return sum(1 for x in queue(eid) if x.get("status") == "conflict")
+
+
+def resolve(eid, item_id, keep):
+    """Konflikt entscheiden: keep=mine (trotzdem senden) oder theirs (verwerfen, Umgebung behaelt ihren Stand)."""
+    with _lock:
+        q = queue(eid)
+        hit = [x for x in q if x.get("id") == item_id and x.get("status") == "conflict"]
+        if not hit:
+            return False
+        if keep == "mine":
+            hit[0].update(status="pending", error="", base=None, force=True)
+            _save_queue(eid, q)
+        else:
+            _save_queue(eid, [x for x in q if x is not hit[0]])
+        return True
+
+
+def probe(url, tok, verify=True):
+    """Verbindung testen, ohne etwas zu speichern (Knopf im Bearbeiten-Fenster)."""
+    env = {"url": url, "token": core.api.seal(tok), "verify": verify}
+    try:
+        r = requests.get(url + "/api/v1/status", headers=_headers(env), timeout=(CONNECT_TIMEOUT, 20), verify=verify)
+    except Exception as e:  # noqa: BLE001
+        return False, _neterr(e)
+    if r.status_code == 401:
+        return False, core.i18n.t("API-Key abgelehnt (401). Bitte Key prüfen.")
+    if r.status_code == 403:
+        return False, core.i18n.t("Zugriff verweigert (403): IP-Adresse oder Rechte des Keys prüfen.")
+    if r.status_code >= 400:
+        return False, f"HTTP {r.status_code}"
+    try:
+        return True, str(r.json().get("version") or "")
+    except ValueError:
+        return False, core.i18n.t("Unter dieser Adresse antwortet kein MirrorSync.")
 
 
 # ---------------------------------------------------------------- Weiterleitung der Weboberflaeche
@@ -543,9 +1031,16 @@ def _proxy(eid, env, sid):
 
 def _offline_read(eid, env, path_qs, msg):
     from flask import Response, request
-    c = _cache_get(eid, path_qs)
+    c = _cache_get(eid, path_qs) or (_cache_get(eid, request.path) if "?" in path_qs else None)
     if c and c["ctype"].startswith("text/html"):
-        return Response(inject(c["data"], eid, env, online=False, stamp=c.get("ts")), status=200,
+        data, filled = c["data"], 0
+        for item in queue(eid):   # vorgemerkte Aenderungen an diesem Formular schon eintragen (seit 1.60.5)
+            if item.get("status") in ("pending", "conflict") and item.get("path") == request.path and item.get("method") == "POST":
+                fields = _body_fields(item)
+                if fields:
+                    data, ok = _prefill(data, request.path, fields)
+                    filled += ok
+        return Response(inject(data, eid, env, online=False, stamp=c.get("ts"), filled=filled), status=200,
                         headers=[("Content-Type", c["ctype"]), ("Cache-Control", "no-store")])
     if c:
         return Response(c["data"], status=200, headers=[("Content-Type", c["ctype"]), ("X-MirrorSync-Offline", "1")])
@@ -573,6 +1068,17 @@ def _offline_write(eid, env, method, qs, body, msg):
     c = _cache_get(eid, back_path) if back_path else None
     label = (_title(c["data"]) + " · " if c else "") + f"{method} {path}"
     item = enqueue(eid, method, path, qs, request.headers.get("Content-Type", ""), body, g.user, label)
+    if item:   # Stand des Formulars in der Offline-Kopie merken, um spaeter Konflikte zu erkennen (seit 1.60.5)
+        own = _cache_get(eid, path + (("?" + qs) if qs else "")) or _cache_get(eid, path)
+        fields = _body_fields(item)
+        base = _fields_of(own["data"], path, fields) if own and fields and own["ctype"].startswith("text/html") else None
+        if base is not None:
+            with _lock:
+                q = queue(eid)
+                for x in q:
+                    if x.get("id") == item["id"]:
+                        x.update(base=_fields_hash(base), base_fields=base, base_ts=own.get("ts", ""))
+                _save_queue(eid, q)
     if not item:
         text = core.i18n.t("Zu viele ausstehende Änderungen ({0}). Bitte erst synchronisieren.", QUEUE_MAX)
         return ({"ok": False, "error": text}, 503) if _wants_json(request) else _error_page(env, text, 503)
@@ -585,7 +1091,7 @@ def _offline_write(eid, env, method, qs, body, msg):
     return redirect(back_path or "/")
 
 
-def _bar(eid, env, online, stamp=None):
+def _bar(eid, env, online, stamp=None, filled=0):
     """Leiste oben in Seiten einer Umgebung: Umschalter, Zustand, ausstehende Aenderungen."""
     from flask import request, session
     t = core.i18n.t
@@ -604,6 +1110,11 @@ def _bar(eid, env, online, stamp=None):
         state += f' · <a href="/environments#q-{esc(eid)}" style="color:inherit"><b>{esc(t("{0} ausstehend", n))}</b></a>'
     if nf:
         state += f' · <a href="/environments#q-{esc(eid)}" style="color:#dc2626"><b>{esc(t("{0} fehlgeschlagen", nf))}</b></a>'
+    nc = conflicts(eid)
+    if nc:
+        state += f' · <a href="/environments#q-{esc(eid)}" style="color:#f59e0b"><b>{esc(t("{0} Konflikte", nc))}</b></a>'
+    if not online and env.get("copy_ts"):
+        state += f' · 📦 {esc(t("Offline-Kopie vom {0}", core._dt(env["copy_ts"])))}'
     note = session.pop("env_note", None)
     note_html = ""
     if note:
@@ -619,12 +1130,14 @@ def _bar(eid, env, online, stamp=None):
             f'<a href="/env/switch/local" style="color:#93c5fd">{esc(t("Zurück zu dieser Instanz"))}</a>'
             f'<a href="/environments" style="color:#93c5fd">{esc(t("Umgebungen"))}</a></div>{note_html}'
             + ("" if online else f'<div style="padding:6px 14px;background:#fef3c7;color:#78350f">'
-               f'{esc(t("Offline-Ansicht aus dem Zwischenspeicher. Änderungen werden vorgemerkt und beim nächsten Kontakt übertragen. Starten, Testen und Durchsuchen gehen erst wieder mit Verbindung."))}</div>')
+               f'{esc(t("Offline-Ansicht aus der Offline-Kopie. Du kannst alles bearbeiten: Änderungen werden vorgemerkt und beim nächsten Abgleich übertragen. Starten, Testen und Durchsuchen gehen erst wieder mit Verbindung."))}'
+               + (f'<br><b>✏️ {esc(t("Deine vorgemerkte Änderung ist in diesem Formular schon eingetragen."))}</b>' if filled else "")
+               + '</div>')
             + "</div>")
 
 
-def inject(data, eid, env, online=True, stamp=None):
-    bar = _bar(eid, env, online, stamp).encode("utf-8")
+def inject(data, eid, env, online=True, stamp=None, filled=0):
+    bar = _bar(eid, env, online, stamp, filled).encode("utf-8")
     m = re.search(rb"<body[^>]*>", data[:200000], re.I)
     if not m:
         return data
@@ -682,7 +1195,11 @@ def view(eid, env, with_queue=False):
            "online": env.get("online"), "refused": bool(env.get("refused")), "version": env.get("version", ""),
            "last_ok": env.get("last_ok", ""), "last_check": env.get("last_check", ""), "last_error": env.get("last_error", ""),
            "pending": pending(eid), "failed": failed(eid), "cached_pages": cache_count(eid), "created": env.get("created", ""),
-           "token_hint": (env.get("hint") or "")[:12] + "…"}
+           "token_hint": (env.get("hint") or "")[:12] + "…", "conflicts": conflicts(eid),
+           "copy_ts": env.get("copy_ts", ""), "copy_pages": int(env.get("copy_pages") or 0),
+           "copy_bytes": int(env.get("copy_bytes") or 0), "copy_counts": env.get("copy_counts") or {},
+           "copy_error": env.get("copy_error", ""), "copy_running": copy_running(eid), "last_sync": env.get("last_sync", "")}
+    out.update(opts(env))
     if with_queue:
         out["queue"] = queue_view(eid)
     return out
