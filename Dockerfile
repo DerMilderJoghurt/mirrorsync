@@ -2,7 +2,11 @@
 FROM rclone/rclone:1.76 AS rclone
 
 FROM python:3.15-alpine
-# Time zone data comes via pip (tzdata), so no apk needed
+# Time zone data comes via pip (tzdata). Bring Alpine packages (e.g. openssl, busybox) up to date during the build:
+# the Python base image is rebuilt less often than Alpine ships security fixes (since 1.60.8).
+# ARG VERSION comes first so the build cache runs this step again for every new version.
+ARG VERSION=1.60.8
+RUN apk upgrade --no-cache
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 
 WORKDIR /app
@@ -25,7 +29,6 @@ COPY app/ .
 # Release notes for the /changelog page and "New in this version"
 COPY CHANGELOG*.md ./
 
-ARG VERSION=1.60.7
 LABEL org.opencontainers.image.title="MirrorSync" org.opencontainers.image.version=$VERSION
 ENV TZ=Europe/Berlin CONFIG_DIR=/config LOG_DIR=/logs PORT=8080 PYTHONUNBUFFERED=1
 VOLUME ["/config", "/logs"]

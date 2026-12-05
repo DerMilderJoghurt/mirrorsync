@@ -3,6 +3,15 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.60.8 – 2026-12-05
+**Sicherheits-Update für das Docker-Image** (Meldungen aus GitHub → Security → Code scanning)
+- Das Image bringt beim Bauen jetzt alle Alpine-Pakete auf den neuesten Stand (`apk upgrade`). Der stündliche
+  Trivy-Scan hatte 17 Lücken in **openssl** (u. a. Denial of Service über QUIC, CMS/PKCS#7, DANE, PEM sowie
+  AES-SIV-Fälschung) und **busybox** (HTTP-Server gibt Dateien preis) gemeldet. Sie steckten im Python-Basisimage,
+  nicht im MirrorSync-Code. MirrorSync nutzt weder QUIC noch den busybox-HTTP-Server, das Risiko war also gering;
+  trotzdem sind jetzt die reparierten Pakete drin.
+- Keine Änderungen an Funktionen oder Einstellungen. Windows-Programm und Android-App sind nicht betroffen.
+
 ## 1.60.7 – 2026-11-30
 **Sicherheits-Update** (Prüfung gegen 20 typische Angriffswege)
 - **Clickjacking**: Fremde Seiten können MirrorSync nicht mehr unsichtbar einbetten (`Content-Security-Policy:

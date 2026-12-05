@@ -3,6 +3,15 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.60.8 – 2026-12-05
+**Security update for the Docker image** (alerts from GitHub → Security → Code scanning)
+- The image now upgrades all Alpine packages during the build (`apk upgrade`). The hourly Trivy scan had reported
+  17 vulnerabilities in **openssl** (including denial of service via QUIC, CMS/PKCS#7, DANE, PEM, and AES-SIV
+  forgery) and **busybox** (HTTP daemon information disclosure). They came from the Python base image, not from
+  MirrorSync's own code. MirrorSync uses neither QUIC nor the busybox HTTP daemon, so the risk was low; the fixed
+  packages are included now anyway.
+- No changes to features or settings. The Windows program and the Android app are not affected.
+
 ## 1.60.7 – 2026-11-30
 **Security update** (review against 20 common attack paths)
 - **Clickjacking**: other websites can no longer embed MirrorSync invisibly (`Content-Security-Policy:
