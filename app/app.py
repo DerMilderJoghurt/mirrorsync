@@ -3354,6 +3354,38 @@ def remote_vis_map():
     return {k: (v or {}).get("visible_to", "all") for k, v in DB.get_map("remote_meta").items()}
 
 
+START_DIR_MAX = 500
+
+
+def norm_start_dir(v):
+    """Startverzeichnis eines Speicherorts pruefen und vereinheitlichen: ohne fuehrende/abschliessende Schraegstriche,
+    "" = Wurzel. Liefert (wert, fehler)."""
+    v = str(v or "").replace("\\", "/").strip()
+    parts = [p for p in v.split("/") if p.strip()]
+    if any(p.strip() in (".", "..") for p in parts) or ":" in v or any(ord(c) < 32 for c in v):
+        return "", "Ungültiges Startverzeichnis."
+    v = "/".join(parts)
+    if len(v) > START_DIR_MAX:
+        return "", i18n.t("Startverzeichnis zu lang (höchstens {0} Zeichen).", START_DIR_MAX)
+    return v, None
+
+
+def remote_start_map():
+    """Speicherort -> Startverzeichnis (nur gesetzte)."""
+    return {k: v["start_dir"] for k, v in DB.get_map("remote_meta").items() if isinstance(v, dict) and v.get("start_dir")}
+
+
+def remote_start(name):
+    return remote_start_map().get(name, "")
+
+
+def remote_base(name, typ, start=True):
+    """rclone-Pfad, bei dem Ordner-Browser fuer diesen Speicherort beginnen (mit Startverzeichnis, falls gesetzt)."""
+    base = name + (":/" if typ in ABS_ROOT_TYPES else ":")
+    sd = remote_start(name) if start else ""
+    return base + sd if sd else base
+
+
 def make_access(name, role_id, key_id=None):
     """Rechte = Rolle + Gruppen (Benutzer bzw. API-Key), dazu Sichtbarkeit der Speicherorte."""
     all_g = load_groups()
@@ -6437,7 +6469,9 @@ def render_remotes(msg=None, err=None):
         dump = json.loads(out) if rc == 0 else {}
     except ValueError:
         dump = {}
-    rows = [dict(r, oauth=r["type"] in oauth, no_token=r["type"] in oauth and not dump.get(r["name"], {}).get("token"))
+    starts = remote_start_map()
+    rows = [dict(r, oauth=r["type"] in oauth, no_token=r["type"] in oauth and not dump.get(r["name"], {}).get("token"),
+                 start_dir=starts.get(r["name"], ""))
             for r in list_remotes() if g.access.remote_ok(r["name"])]
     return render_template("remotes.html", remotes=rows, msg=msg, err=err)
 
@@ -6464,7 +6498,7 @@ def _remote_saved(name, msg):
 PROBE_NAME = "msprobe"
 
 
-def probe_remote(name, typ, params, existing=None):
+def probe_remote(name, typ, params, existing=None, sub=None):
     """Verbindung testen, ohne zu speichern: Eintraege in eine Kopie der rclone.conf schreiben, dort auflisten, Kopie loeschen.
     Liefert (ok, text)."""
     fd, tmp = tempfile.mkstemp(prefix=".probe-", suffix=".conf", dir=CONFIG_DIR)
@@ -6493,9 +6527,11 @@ def probe_remote(name, typ, params, existing=None):
                 e = None
             if e:
                 return False, e
-        path = f"{sec}:/" if typ in ABS_ROOT_TYPES else f"{sec}:"
+        path = (f"{sec}:/" if typ in ABS_ROOT_TYPES else f"{sec}:") + (sub or "")
         q = run("lsf", path, "--max-depth", "1", "--dirs-only", timeout=30)
         out = (q.stdout if q.returncode == 0 else q.stdout + q.stderr).strip()
+        if q.returncode == 0 and sub is not None:   # Ordnerliste fuer die Auswahl des Startverzeichnisses
+            return True, sorted((d.rstrip("/") for d in out.splitlines() if d.strip()), key=str.lower)
         if q.returncode == 0:
             lines = out.splitlines()
             return True, "\n".join(lines[:30]) + ("\n…" if len(lines) > 30 else "")
@@ -6523,6 +6559,21 @@ def edit_remote(name=None):
     existing = remote_config(name) if name else None
     if name and existing is None:
         abort(404)
+    if request.method == "POST" and request.form.get("after") == "browse":
+        # Startverzeichnis waehlen: Ordner mit den eingegebenen (noch nicht gespeicherten) Zugangsdaten auflisten
+        f = request.form
+        if not can("remotes.browse"):
+            return {"ok": False, "error": i18n.t("Zum Durchsuchen fehlt dir das Recht „Ordner durchsuchen“.")}, 403
+        typ = f.get("type", "") if (not existing or f.get("type")) else existing["type"]
+        if typ not in {p["name"] for p in providers()}:
+            return {"ok": False, "error": i18n.t("Unbekannter Typ.")}, 400
+        sub, sd_err = norm_start_dir(f.get("sub"))
+        if sd_err:
+            return {"ok": False, "error": i18n.t(sd_err)}, 400
+        ok_, out = probe_remote(name, typ, _form_params(f), existing, sub=sub)
+        if not ok_:
+            return {"ok": False, "path": sub, "error": i18n.t("Ordner konnte nicht gelesen werden."), "detail": out}
+        return {"ok": True, "path": sub, "dirs": out, "abs": typ in ABS_ROOT_TYPES}
     if request.method == "POST" and request.form.get("after") == "probe":
         f = request.form
         typ = f.get("type", "") if (not existing or f.get("type")) else existing["type"]
@@ -6555,6 +6606,10 @@ def edit_remote(name=None):
         vis, vis_err = vis_from_form(f) if (g.access.has("remotes.edit") or not name) else (remote_vis_map().get(name, "all"), None)
         if not err and vis_err:
             err = vis_err
+        # Startverzeichnis (seit 1.61.1): fehlt das Feld (z. B. API ohne start_dir), bleibt der bisherige Wert
+        start_dir, sd_err = norm_start_dir(f.get("start_dir")) if "start_dir" in f else (remote_start(name) if name else "", None)
+        if not err and sd_err:
+            err = sd_err
         if not err and not g.access.admin and not roles.visible(None if vis == "all" else vis, g.access.principals):
             err = "Mit dieser Auswahl unter „Sichtbar für“ würdest du den Speicherort selbst nicht mehr sehen."
         if err:
@@ -6571,11 +6626,23 @@ def edit_remote(name=None):
             name = rename_to
         renamed = i18n.t("Umbenannt in „{0}“, Aufgaben mit diesem Speicherort wurden umgestellt.", name) + " " if rename_to else ""
         meta = DB.get_map("remote_meta")
+        m = dict(meta.get(new_name) or {})
+        old_start = m.get("start_dir", "")
         if vis == "all":
-            meta.pop(new_name, None)
+            m.pop("visible_to", None)
         else:
-            meta[new_name] = dict(meta.get(new_name) or {}, visible_to=vis)
+            m["visible_to"] = vis
+        if start_dir:
+            m["start_dir"] = start_dir
+        else:
+            m.pop("start_dir", None)
+        if m:
+            meta[new_name] = m
+        else:
+            meta.pop(new_name, None)
         DB.put_map("remote_meta", meta)
+        if start_dir != old_start:
+            audit_add("remote", "Startverzeichnis geändert", new_name, detail="/" + start_dir)
         raw = f.get("raw_conf")
         if name and raw is not None and raw.replace("\r", "").strip() != (f.get("raw_orig") or "").replace("\r", "").strip():
             # Rohansicht geaendert: dieser Text gilt, die Felder oben werden nicht verwendet
@@ -8546,8 +8613,10 @@ def browse():
     Leerer Pfad = oberste Ebene: alle erlaubten Speicherorte und, falls erlaubt, lokale Ordner."""
     path = request.args.get("path", "").strip()
     if not path:
-        entries = [{"name": r["name"] + ":", "path": r["name"] + (":/" if r["type"] in ABS_ROOT_TYPES else ":"),
-                    "kind": "remote", "type": r["type"]}
+        starts = remote_start_map()
+        entries = [{"name": r["name"] + ":", "path": remote_base(r["name"], r["type"], start=False) + starts.get(r["name"], ""),
+                    "kind": "remote", "type": r["type"] + (" · " + i18n.t("Start: {0}", "/" + starts[r["name"]]) if starts.get(r["name"]) else ""),
+                    "start_dir": starts.get(r["name"], "")}
                    for r in list_remotes() if g.access.remote_ok(r["name"])]
         if g.access.has("local.paths"):
             if WINDOWS:   # Windows-Version: Laufwerke (seit 1.60.0)
@@ -10229,6 +10298,7 @@ plus.init(sys.modules[__name__])
 notify.EVENT_HOOK = bell.from_event
 notify.SUMMARY_HOOK = digest.queue
 app.jinja_env.globals["REMOTE_MAINT"] = lambda n: plus.remote_maint().get(n)
+app.jinja_env.globals["REMOTE_START"] = lambda n: remote_start(n) if n else ""
 app.jinja_env.globals["ENGINES_AVAILABLE"] = engines.available
 app.jinja_env.globals["ENGINE_UNSUPPORTED"] = lambda: {k: engines.unsupported(k) for k in engines.ENGINES}
 bell.LISTENERS.append(lambda: mqttbridge.push())

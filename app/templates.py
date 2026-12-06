@@ -1395,7 +1395,7 @@ f.onsubmit=e=>{const on=boxes.filter(x=>x.checked).map(x=>x.value).sort();if(on.
 {% if can("remotes.delete") %}<button class="btn sm del" data-a="delete" data-q="{{ _('Die ausgewählten Speicherorte wirklich entfernen? Aufgaben, die sie verwenden, funktionieren danach nicht mehr.') }}">Entfernen</button>{% endif %}
 <button type="button" class="btn sm" onclick="selToggle('remsel')">Fertig</button></form>
 <table id="remsel" class="seltable"><tr><th class="selc"><input type="checkbox" class="selall" aria-label="Alle auswählen"></th><th>Name</th><th>Typ</th><th class="hide-sm">Im Job verwenden als</th><th></th></tr>
-{% for r in remotes %}<tr><td class="selc"><input type="checkbox" class="selbox" value="{{ r.name }}" aria-label="{{ r.name }}"></td><td><b>{{ r.name }}</b>{% if r.no_token %}<br><span class="tag fehler">Anmeldung fehlt</span>{% endif %}</td><td>{{ r.type }}</td><td class="hide-sm"><code>{{ r.name }}:pfad/zum/ordner</code></td>
+{% for r in remotes %}<tr><td class="selc"><input type="checkbox" class="selbox" value="{{ r.name }}" aria-label="{{ r.name }}"></td><td><b>{{ r.name }}</b>{% if r.no_token %}<br><span class="tag fehler">Anmeldung fehlt</span>{% endif %}</td><td>{{ r.type }}</td><td class="hide-sm"><code>{{ r.name }}:pfad/zum/ordner</code>{% if r.start_dir %}<br><small class="mut" title="Startverzeichnis für Durchsuchen und Datei-Browser">📂 /{{ r.start_dir }}</small>{% endif %}</td>
 <td style="white-space:nowrap">{% if can("remotes.test") %}<form class="inline" method="post" action="/remotes/{{ r.name }}/test"><button class="btn sm">Testen</button></form>{% endif %}{% if can("remotes.edit") %}
 {% if r.oauth %}<form class="inline" method="post" action="/remotes/{{ r.name }}/auth"><button class="btn sm {{ 'pri' if r.no_token }}">Anmelden</button></form>{% endif %}
 <a class="btn sm" href="/remotes/{{ r.name }}/edit">Bearbeiten</a>{% endif %}{% if can("remotes.create") %}
@@ -1531,7 +1531,7 @@ const PVUP={can:{{ can("remotes.browse")|tojson }},cache:{},
 <div class="card fmprog" id="fmprog" hidden></div>
 <div class="fm-wrap" id="fmwrap">
 {% for side in ["a", "b"] %}<div class="card fm" id="fm_{{ side }}" {{ 'style=display:none' if side == "b" }}>
-<div class="fm-head"><b>{{ "Links" if side == "a" else "Rechts" }}</b><select class="loc" onchange="P.{{ side }}.open(this.value,'')">{% for l in locations %}<option value="{{ l.id }}">{{ l.label }} ({{ l.type }})</option>{% endfor %}</select>
+<div class="fm-head"><b>{{ "Links" if side == "a" else "Rechts" }}</b><select class="loc" onchange="P.{{ side }}.open(this.value,fmStart(this.value))">{% for l in locations %}<option value="{{ l.id }}">{{ l.label }} ({{ l.type }}){% if l.start_dir %} · /{{ l.start_dir }}{% endif %}</option>{% endfor %}</select>
 <button type="button" class="btn sm" onclick="P.{{ side }}.reload()">Neu laden</button></div>
 <div class="fm-crumb"></div>
 <div class="fm-tools">
@@ -1802,6 +1802,8 @@ function alertMsg(t){const f=document.querySelector('main');const m=document.cre
 const P={a:new Pane('a'),b:new Pane('b')};
 function setDual(on){DUAL=on;document.getElementById('fm_b').style.display=on?'':'none';document.getElementById('fmwrap').classList.toggle('dual',on);
   if(on&&!P.b.entries.length)P.b.open(P.b.loc,P.b.path);P.a.tools();P.b.tools();saveState();fitPanes();}
+/* Startverzeichnis des Speicherorts (seit 1.61.1); oberhalb bleibt alles erreichbar */
+function fmStart(loc){const l=LOCS.find(x=>x.id===loc);return (l&&l.start_dir)||''}
 function saveState(){const q=new URLSearchParams({a:P.a.loc,ap:P.a.path});if(DUAL){q.set('b',P.b.loc);q.set('bp',P.b.path)}history.replaceState(null,'','/files?'+q)}
 window.onTasksDone=()=>{P.a.reload();if(DUAL)P.b.reload()};
 /* Gesamtfortschritt laufender (und gerade fertiger) Kopier- und Verschiebe-Auftraege direkt auf der Seite */
@@ -1824,7 +1826,7 @@ function fitPanes(){document.querySelectorAll('.fm-scroll').forEach(sc=>{if(!sc.
 window.addEventListener('resize',fitPanes);
 document.addEventListener('click',ev=>document.querySelectorAll('.fmmenu[open]').forEach(d=>{if(!d.contains(ev.target))d.open=false}));
 if(LOCS.length){const q=new URLSearchParams(location.search);const ok=v=>LOCS.some(l=>l.id===v);
-  P.a.loc=ok(q.get('a'))?q.get('a'):LOCS[0].id;P.a.path=q.get('ap')||'';P.b.loc=ok(q.get('b'))?q.get('b'):(LOCS[1]||LOCS[0]).id;P.b.path=q.get('bp')||'';
+  P.a.loc=ok(q.get('a'))?q.get('a'):LOCS[0].id;P.a.path=q.get('ap')??fmStart(P.a.loc);P.b.loc=ok(q.get('b'))?q.get('b'):(LOCS[1]||LOCS[0]).id;P.b.path=q.get('bp')??fmStart(P.b.loc);
   P.a.open(P.a.loc,P.a.path);if(q.get('b')){document.getElementById('dualchk').checked=true;setDual(true)}fitPanes();}
 </script>
 {% endblock %}""",
@@ -1845,6 +1847,14 @@ if(LOCS.length){const q=new URLSearchParams(location.search);const ok=v=>LOCS.so
 <div class="card" id="c_auth"><h2>Anmeldedaten</h2><div id="f_auth" class="g2"></div>
 {% if name %}<p class="hint" style="margin-bottom:0">Passwortfelder leer lassen, um das gespeicherte Passwort zu behalten. Ein geleertes Feld wird beim Speichern entfernt, dann gilt der Standard.</p>{% endif %}</div>
 <div class="card" id="c_more"><h2>Weitere Einstellungen</h2><div id="f_more" class="g2"></div></div>
+<div class="card" id="c_start"><h2>Startverzeichnis <small class="mut">(optional)</small></h2>
+<label for="start_dir">Ordner, in dem „Durchsuchen“ und der Datei-Browser beginnen</label>
+<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="mut">/</span><input type="text" id="start_dir" name="start_dir" value="{{ form.get('start_dir') if form.get('start_dir') is not none else REMOTE_START(name) }}" placeholder="leer = oberste Ebene" autocomplete="off" style="flex:1;min-width:180px" maxlength="500">
+{% if can("remotes.browse") %}<button type="button" class="btn" onclick="sdOpen()" title="Ordner mit den eingegebenen Zugangsdaten auswählen">📂 Durchsuchen</button>{% endif %}<button type="button" class="btn" onclick="document.getElementById('start_dir').value=''" title="Startverzeichnis entfernen">✕</button></div>
+<div class="hint">Muss nicht gesetzt werden. Beispiel: bei einer Synology per SFTP <code>share</code> oder <code>volume1/daten</code>. Gespeicherte Aufgaben ändern sich dadurch nicht, die Pfade in Aufgaben bleiben vollständig. Höher liegende Ordner sind weiterhin erreichbar.</div>
+<div id="sdpick" class="card" hidden style="margin:10px 0 0;padding:10px"><div id="sdcrumbs" style="margin-bottom:6px"></div><div id="sdmsg"></div>
+<div id="sdlist" style="max-height:300px;overflow:auto"></div>
+<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn pri" id="sduse" onclick="sdUse()">Diesen Ordner übernehmen</button><button type="button" class="btn" onclick="document.getElementById('sdpick').hidden=true">Schließen</button></div></div></div>
 <details class="card rsec" id="c_adv"><summary><h2>Erweiterte Optionen <small class="mut" id="advcount"></small></h2></summary>
 <div class="advtools"><input type="text" id="advq" placeholder="Option suchen, z. B. timeout, cache, encoding" autocomplete="off" oninput="advFilter()" aria-label="Option suchen"><label class="check" style="margin:0"><input type="checkbox" id="advchg" onchange="advFilter()"> nur gesetzte anzeigen</label></div>
 <div id="adv" class="g2"></div><div id="advnone" class="hint" hidden>Keine passende Option.</div></details>
@@ -1927,6 +1937,26 @@ function advFilter(init){const q=(document.getElementById('advq').value||'').tri
   document.getElementById('advcount').textContent='('+'{0} Optionen'.replace('{0}',all.length)+(setn?', '+'{0} gesetzt'.replace('{0}',setn):'')+')';
   if(init===true&&setn)document.getElementById('c_adv').open=true;}
 render();
+/* Startverzeichnis per Ordner-Browser waehlen (seit 1.61.1), mit den gerade eingegebenen Zugangsdaten */
+const SD={path:'',req:0};
+const sdEsc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function sdOpen(){const v=document.getElementById('start_dir').value.trim().replace(/^\/+|\/+$/g,'');document.getElementById('sdpick').hidden=false;sdLoad(v)}
+async function sdLoad(path){SD.path=path;const my=++SD.req;const L=document.getElementById('sdlist'),M=document.getElementById('sdmsg');
+  sdCrumbs();L.innerHTML='';M.innerHTML='<div class="hint">Lade…</div>';
+  const fd=new FormData(document.getElementById('rf'));fd.set('after','browse');fd.set('sub',path);fd.delete('raw_conf');
+  try{const r=await (await fetch(location.pathname,{method:'POST',body:fd,headers:{Accept:'application/json'}})).json();if(my!==SD.req)return;
+    if(!r.ok){M.innerHTML='<div class="msg err">'+sdEsc(r.error||'Fehler')+(r.detail?'<details><summary>Details</summary><pre style="white-space:pre-wrap">'+sdEsc(r.detail)+'</pre></details>':'')+'</div>';
+      document.getElementById('sduse').disabled=true;return}
+    M.innerHTML='';document.getElementById('sduse').disabled=false;
+    if(path){const a=document.createElement('a');a.href='#';a.textContent='⬆ ..';a.style.display='block';a.style.padding='3px 0';a.onclick=e=>{e.preventDefault();sdLoad(path.split('/').slice(0,-1).join('/'))};L.append(a)}
+    (r.dirs||[]).forEach(d=>{const a=document.createElement('a');a.href='#';a.textContent='📁 '+d;a.style.display='block';a.style.padding='3px 0';
+      a.onclick=e=>{e.preventDefault();sdLoad(path?path+'/'+d:d)};L.append(a)});
+    if(!(r.dirs||[]).length)L.insertAdjacentHTML('beforeend','<div class="mut" style="padding:4px 0">Keine Unterordner.</div>')}
+  catch(e){if(my===SD.req)M.innerHTML='<div class="msg err">Keine Verbindung zum Server.</div>'}}
+function sdCrumbs(){const c=document.getElementById('sdcrumbs');c.innerHTML='';const parts=SD.path?SD.path.split('/'):[];
+  const add=(l,p)=>{const a=document.createElement('a');a.href='#';a.textContent=l;a.onclick=e=>{e.preventDefault();sdLoad(p)};c.append(a)};
+  add('/','');let acc='';parts.forEach(x=>{acc=acc?acc+'/'+x:x;c.append(' › ');add(x,acc)})}
+function sdUse(){document.getElementById('start_dir').value=SD.path;document.getElementById('sdpick').hidden=true}
 </script>
 {% if name %}{% with mw=REMOTE_MAINT(name) %}{% include "remote_maint.html" %}{% endwith %}{% endif %}
 {% endblock %}""",

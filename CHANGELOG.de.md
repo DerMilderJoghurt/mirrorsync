@@ -3,6 +3,19 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.61.1 – 2026-12-06
+**Startverzeichnis für Speicherorte**
+
+- Neues optionales Feld **Startverzeichnis** beim Anlegen und Bearbeiten eines Speicherorts, z. B. `share` bei einer
+  Synology per SFTP oder `volume1/daten`. **📂 Durchsuchen** öffnet einen Ordner-Browser mit den gerade eingegebenen
+  Zugangsdaten, also auch vor dem Speichern (Recht `remotes.browse`).
+- **📂 Durchsuchen** in Aufgaben (Quelle, Ziel) und der **Datei-Browser** beginnen in diesem Ordner. Höher liegende
+  Ordner bleiben erreichbar. Leer = oberste Ebene wie bisher.
+- Bestehende Speicherorte und Aufgaben ändern sich nicht: Pfade in Aufgaben bleiben vollständig.
+- Speicherort-Liste zeigt das Startverzeichnis an, Änderungen stehen im Audit-Log.
+- API und MCP: `start_dir` bei `get_remote`, `list_remotes`, `create_remote`, `update_remote` und in den Orten des
+  Datei-Browsers. Hilfe-Eintrag „Startverzeichnis“, Übersetzungen (en, es, fr, it).
+
 ## 1.61.0 – 2026-12-06
 **Großes Funktionspaket: Glocke, Live-Grafik, Einblicke, Benachrichtigungs-Regeln, rsync und restic**
 

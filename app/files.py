@@ -45,7 +45,8 @@ class FileError(Exception):
 # ---------------------------------------------------------------- Pfade und Rechte
 def locations():
     """Speicherorte, die der Benutzer sehen darf, plus /data mit Recht local.paths."""
-    out = [{"id": r["name"], "label": r["name"], "type": r["type"]}
+    starts = core.remote_start_map()
+    out = [{"id": r["name"], "label": r["name"], "type": r["type"], "start_dir": starts.get(r["name"], "")}
            for r in core.list_remotes() if g.access.remote_ok(r["name"])]
     if g.access.has("local.paths") and os.path.isdir(LOCAL):
         out.append({"id": LOCAL, "label": LOCAL, "type": "local"})

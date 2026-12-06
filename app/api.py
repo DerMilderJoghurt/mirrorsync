@@ -608,8 +608,9 @@ def op_log(jid, run_id=None, flt="all", q="", max_lines=500):
 
 def op_remotes():
     need("remotes.view")
-    vis = core.remote_vis_map()
-    return [dict(r, visible_to=vis.get(r["name"], "all")) for r in core.list_remotes() if g.access.remote_ok(r["name"])]
+    vis, starts = core.remote_vis_map(), core.remote_start_map()
+    return [dict(r, visible_to=vis.get(r["name"], "all"), start_dir=starts.get(r["name"], ""))
+            for r in core.list_remotes() if g.access.remote_ok(r["name"])]
 
 
 def op_browse(path):
@@ -716,7 +717,7 @@ TOOLS = [
      lambda a: op_job_delete(a["job_id"]), False),
     ("list_remotes", "Speicherorte (Name und Typ, ohne Zugangsdaten).", "remotes.view", _schema(),
      lambda a: op_remotes(), True),
-    ("browse", "Ordner und Dateien eines Pfades auflisten, z. B. 'NAS:daten'. Leer = Speicherorte.", "remotes.browse",
+    ("browse", "Ordner und Dateien eines Pfades auflisten, z. B. 'NAS:daten'. Leer = Speicherorte (path führt dort ins Startverzeichnis, falls gesetzt).", "remotes.browse",
      _schema({"path": {"type": "string", "default": ""}}), lambda a: op_browse(a.get("path", "")), True),
     ("list_schedules", "Zeitpläne, Ketten, Live- und manuelle Aufgaben.", "jobs.view", _schema(),
      lambda a: op_schedules(), True),

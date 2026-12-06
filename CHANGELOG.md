@@ -3,6 +3,19 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.61.1 – 2026-12-06
+**Start directory for storage locations**
+
+- New optional field **Start directory** when creating or editing a storage location, e.g. `share` on a Synology via
+  SFTP or `volume1/data`. **📂 Browse** opens a folder browser with the credentials just entered, so it also works
+  before saving (permission `remotes.browse`).
+- **📂 Browse** in jobs (source, destination) and the **file browser** start in this folder. Folders above it can
+  still be reached. Empty = top level as before.
+- Existing storage locations and jobs do not change: paths in jobs stay complete.
+- The storage list shows the start directory; changes are recorded in the audit log.
+- API and MCP: `start_dir` in `get_remote`, `list_remotes`, `create_remote`, `update_remote` and in the file browser
+  locations. Help entry "Start directory", translations (en, es, fr, it).
+
 ## 1.61.0 – 2026-12-06
 **Big feature release: bell, live graph, insights, notification rules, rsync and restic**
 

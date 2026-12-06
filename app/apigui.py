@@ -195,10 +195,13 @@ def _remote_view(name):
             "secrets_set": sorted(k for k in conf if k in sec and conf[k]),
             "raw": core.remote_raw_view(name),
             "visible_to": core.remote_vis_map().get(name, "all"),
+            "start_dir": core.remote_start(name),
             "pending_question": _question(q)}
 
 
 VIS_PROP = {"description": "\"all\" (alle mit Recht) oder Liste aus user:<Name> und group:<Gruppen-ID>; Admins sehen immer alles"}
+START_PROP = {"type": "string", "description": "optionales Startverzeichnis ohne Speicherort-Namen, z. B. share oder volume1/daten; "
+              "dort beginnen Durchsuchen und Datei-Browser. Leer = oberste Ebene. Ändert keine Aufgaben."}
 
 
 def _vis_form(form, v):
@@ -257,27 +260,31 @@ def _remote_result(r, name):
 
 @action("create_remote", "POST", "/remotes", "remotes.create", "Speicherorte",
         "Speicherort anlegen. options = rclone-Optionen, z. B. {host, user, pass}. Passwörter werden verschleiert gespeichert.",
-        {"name": S(STR), "type": S(STR, "z. B. smb, sftp, webdav, s3, drive"), "options": {"type": "object"}, "visible_to": VIS_PROP},
+        {"name": S(STR), "type": S(STR, "z. B. smb, sftp, webdav, s3, drive"), "options": {"type": "object"}, "visible_to": VIS_PROP,
+         "start_dir": START_PROP},
         ["name", "type"])
 def a_create_remote(a):
-    _check_keys(a, ("name", "type", "options", "visible_to"))
+    _check_keys(a, ("name", "type", "options", "visible_to", "start_dir"))
     form = _vis_form({"name": a.get("name", ""), "type": a.get("type", "")}, a.get("visible_to"))
+    if a.get("start_dir") is not None:
+        form["start_dir"] = str(a["start_dir"])
     for k, v in (a.get("options") or {}).items():
         form[f"opt_{k}"] = "true" if v is True else "false" if v is False else str(v)
     return _remote_result(gui("POST", "/remotes/new", form=form), a.get("name", ""))
 
 
 @action("update_remote", "PATCH", "/remotes/{name}", "remotes.edit", "Speicherorte",
-        "Optionen eines Speicherorts ändern (nur die angegebenen; Passwörter nur setzen) und/oder visible_to. Mit type "
+        "Optionen eines Speicherorts ändern (nur die angegebenen; Passwörter nur setzen) und/oder visible_to bzw. start_dir. Mit type "
         "wird das Protokoll gewechselt (z. B. smb → sftp): Der Speicherort wird mit dem neuen Typ neu eingerichtet, dafür "
         "alle nötigen options inklusive Passwort angeben. Schlägt das fehl, bleibt der alte Stand erhalten.",
         {"name": S(STR), "type": S(STR, "neues Protokoll (optional)"), "options": {"type": "object"}, "visible_to": VIS_PROP,
+         "start_dir": START_PROP,
          "new_name": S(STR, "umbenennen; Aufgaben, die den Speicherort verwenden, werden mit umgestellt"),
          "clear": {"type": "array", "items": {"type": "string"}, "description": "Optionen ganz entfernen (auch Passwörter), dann gilt der Standard"},
          "raw": S(STR, "alle Einträge als Text 'schluessel = wert' je Zeile (wie raw aus get_remote); ersetzt die Optionen komplett, •••••• behält ein gespeichertes Passwort")},
         ["name"])
 def a_update_remote(a):
-    _check_keys(a, ("name", "type", "options", "visible_to", "new_name", "clear", "raw"))
+    _check_keys(a, ("name", "type", "options", "visible_to", "start_dir", "new_name", "clear", "raw"))
     name = a["name"]
     _remote_view(name)
     form = {f"opt_{k}": ("true" if v is True else "false" if v is False else str(v)) for k, v in (a.get("options") or {}).items()}
@@ -291,6 +298,8 @@ def a_update_remote(a):
         form["clear_opt"] = [str(x) for x in a["clear"]]
         for k in a["clear"]:
             form.setdefault(f"opt_{k}", "")
+    if a.get("start_dir") is not None:
+        form["start_dir"] = str(a["start_dir"])
     if a.get("raw") is not None:
         form["raw_conf"] = str(a["raw"])
         form["raw_orig"] = core.remote_raw_view(name)

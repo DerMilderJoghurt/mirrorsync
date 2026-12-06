@@ -314,6 +314,13 @@ SECTIONS = [
          "**Sichtbar für**. Bei abgelaufener Cloud-Anmeldung über **Anmelden** neu anmelden. Passwörter werden nie "
          "angezeigt: leer lassen behält sie, **gespeichertes Passwort entfernen** löscht sie. Ein geleertes Feld wird "
          "entfernt, dann gilt der Standard von rclone."),
+        ("Startverzeichnis",
+         "Optional: der Ordner, in dem **📂 Durchsuchen** in der Aufgabe und der **Datei-Browser** für diesen Speicherort "
+         "beginnen, z. B. `share` bei einer Synology per SFTP oder `volume1/daten`. Mit **📂 Durchsuchen** im Speicherort "
+         "wählst du ihn per Ordner-Browser, auch vor dem Speichern mit den gerade eingegebenen Zugangsdaten (Recht "
+         "`remotes.browse`). Leer = oberste Ebene wie bisher. Aufgaben ändern sich dadurch nicht, ihre Pfade bleiben "
+         "vollständig, und höher liegende Ordner sind weiterhin erreichbar. Über API und MCP: `start_dir` bei "
+         "`create_remote` und `update_remote`."),
         ("Umbenennen",
          "Den Namen einfach im Feld ändern. Aufgaben, die den Speicherort als Quelle, Ziel oder SSH-Host verwenden, und "
          "andere Speicherorte, die darauf aufbauen (z. B. Verschlüsselung), werden automatisch auf den neuen Namen "
