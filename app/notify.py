@@ -79,6 +79,203 @@ def should_send(when, ok):
     return when == "always" or (when == "fail" and not ok)
 
 
+# ---------------------------------------------------------------- Testlaeufe und Regeln (seit 1.61.0)
+WHEN = ("always", "fail", "never", "rules")
+RULE_STATUS = ("any", "ok", "fail", "stopped")
+RULE_KIND = ("any", "real", "dry", "verify", "restoretest")
+RULE_ACTION = ("send", "skip", "summary")
+RULE_NUMS = ("min_copied", "min_deleted", "min_errors", "min_minutes", "min_gb", "streak", "every_min")
+RULE_CHANNELS = ("webhook", "smtp", "telegram", "apprise")
+RULE_DRY = ("any", "no", "yes")   # alt (1.61-Vorab), wird auf kind abgebildet
+_THROTTLE = {}   # (regel-schluessel) -> letzte Sendung
+
+
+def dry_allowed(settings, job=None):
+    """Benachrichtigung auch bei Testlaeufen? Aufgabe: notify_dry yes/no, sonst global (Standard ja)."""
+    v = (job or {}).get("notify_dry") or "global"
+    if v in ("yes", "no"):
+        return v == "yes"
+    return settings.get("notify_dry", True) is not False
+
+
+def _ids(v, n=100):
+    if isinstance(v, str):
+        v = [x for x in re.split(r"[,\s]+", v) if x]
+    return [str(x)[:80] for x in (v or []) if str(x).strip()][:n]
+
+
+def clean_rules(raw):
+    """Regeln pruefen (Wenn/Dann/Wohin, seit 1.61.0). Eine Regel:
+    Wenn: event (run|any|<Ereignis>), status, kind (any|real|dry|verify|restoretest), min_copied, min_deleted, min_errors,
+          zero_copied, min_gb, min_minutes, from/to (HH:MM), days (0=Mo), streak (ab X Fehlern in Folge), recovered,
+          jobs, groups, dest_remote; match all|any (alle oder eine der gesetzten Bedingungen).
+    Dann: action send|skip|summary, every_min (hoechstens alle X Minuten).  Wohin: channels (leer = alle aktiven)."""
+    try:
+        import msgtpl
+        events = set(msgtpl.EVENTS)
+    except Exception:  # noqa: BLE001
+        events = set()
+    out = []
+    for r in raw or []:
+        if not isinstance(r, dict):
+            continue
+        ev = str(r.get("event") or "run")
+        kind = r.get("kind")
+        if kind not in RULE_KIND:
+            kind = {"yes": "dry", "no": "real"}.get(r.get("dry"), "any")
+        x = {"name": str(r.get("name") or "").strip()[:60],
+             "event": ev if ev in ("run", "any") or ev in events else "run",
+             "status": r.get("status") if r.get("status") in RULE_STATUS else "any", "kind": kind,
+             "match": "any" if r.get("match") == "any" else "all",
+             "zero_copied": bool(r.get("zero_copied")), "recovered": bool(r.get("recovered")),
+             "jobs": _ids(r.get("jobs")), "groups": _ids(r.get("groups"), 50),
+             "dest_remote": str(r.get("dest_remote") or "").strip()[:80],
+             "action": r.get("action") if r.get("action") in RULE_ACTION else "send",
+             "channels": [c for c in _ids(r.get("channels"), 10) if c in RULE_CHANNELS]}
+        for k in RULE_NUMS:
+            v = str(r.get(k) if r.get(k) is not None else "").strip()
+            x[k] = min(int(v), 10 ** 9) if v.isdigit() else 0
+        for k in ("from", "to"):
+            v = str(r.get(k) or "").strip()
+            x[k] = v if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v) else ""
+        days = r.get("days")
+        if isinstance(days, str):
+            days = [d for d in re.split(r"[,\s]+", days) if d]
+        try:
+            x["days"] = sorted({int(d) for d in (days or []) if 0 <= int(d) <= 6})
+        except (TypeError, ValueError):
+            x["days"] = []
+        out.append(x)
+    return out[:30]
+
+
+def _conds(r, info, now):
+    """Liste der gesetzten Bedingungen als True/False. Ereignis passt immer separat."""
+    c = []
+    run = info.get("event") in ("run_ok", "run_fail")
+    st = info.get("status")
+    if r["status"] != "any":
+        c.append(run and (r["status"] == "ok" and st == "ok" or r["status"] == "fail" and st in ("fehler", "abgebrochen")
+                          or r["status"] == "stopped" and st == "gestoppt"))
+    if r["kind"] != "any":
+        mode = info.get("mode") or "full"
+        k = "restoretest" if info.get("restore_only") else ("verify" if mode == "verify" else ("dry" if info.get("dry") else "real"))
+        c.append(run and k == r["kind"])
+    for key, field in (("min_copied", "copied"), ("min_deleted", "deleted"), ("min_errors", "errors")):
+        if r[key]:
+            c.append(info.get(field, 0) >= r[key])
+    if r["zero_copied"]:
+        c.append(run and not info.get("copied") and not info.get("deleted"))
+    if r["min_gb"]:
+        c.append((info.get("bytes") or 0) >= r["min_gb"] * 1024 ** 3)
+    if r["min_minutes"]:
+        c.append(info.get("duration", 0) >= r["min_minutes"] * 60)
+    if r["days"]:
+        c.append(now.tm_wday in r["days"])
+    if r["from"] and r["to"]:
+        hm = f"{now.tm_hour:02d}:{now.tm_min:02d}"
+        a, b = r["from"], r["to"]
+        c.append(a <= hm < b if a < b else hm >= a or hm < b)
+    if r["streak"]:
+        c.append((info.get("streak") or 0) >= r["streak"])
+    if r["recovered"]:
+        c.append(bool(info.get("recovered")))
+    if r["jobs"]:
+        c.append(info.get("job_id") in r["jobs"])
+    if r["groups"]:
+        c.append(bool(set(info.get("groups") or []) & set(r["groups"])))
+    if r["dest_remote"]:
+        c.append(r["dest_remote"] in (info.get("remotes") or []))
+    return c
+
+
+def rule_match(r, info, now=None):
+    now = now or time.localtime()
+    ev = info.get("event") or "run_ok"
+    if r["event"] == "run" and ev not in ("run_ok", "run_fail"):
+        return False
+    if r["event"] not in ("run", "any") and r["event"] != ev:
+        return False
+    c = _conds(r, info, now)
+    if not c:
+        return True
+    return any(c) if r["match"] == "any" else all(c)
+
+
+def rules_for(settings, job=None):
+    """Regeln der Aufgabe zuerst (eigene Benachrichtigung mit eigenen Regeln), danach die globalen."""
+    own = clean_rules(job.get("notify_rules")) if job and job.get("notify_mode") == "custom" and job.get("notify_rules") else []
+    return own + clean_rules(settings.get("notify_rules") or [])
+
+
+def decide(rules, info, now=None, throttle=True):
+    """Erste passende Regel entscheidet. Liefert (aktion, kanaele, regel) oder (None, [], None) ohne Treffer.
+    'hoechstens alle X Minuten' macht aus einem Treffer ein skip, solange die Sperre laeuft."""
+    for i, r in enumerate(rules):
+        if not rule_match(r, info, now):
+            continue
+        act = r["action"]
+        if act == "send" and r["every_min"] and throttle:
+            key = (json.dumps(r, sort_keys=True), info.get("job_id") or "")
+            last = _THROTTLE.get(key, 0)
+            if time.time() - last < r["every_min"] * 60:
+                return "skip", [], r
+            _THROTTLE[key] = time.time()
+        return act, r["channels"], r
+    return None, [], None
+
+
+def rules_allow(rules, info):
+    return decide(rules, info, throttle=False)[0] == "send"
+
+
+def rule_text(r):
+    """Kurzbeschreibung einer Regel (deutsch, wird beim Anzeigen uebersetzt)."""
+    p = []
+    if r.get("name"):
+        p.append("„" + r["name"] + "“")
+    if r["event"] == "any":
+        p.append(i18n.t("jedes Ereignis"))
+    elif r["event"] != "run":
+        try:
+            import msgtpl
+            p.append(i18n.t(msgtpl.EVENTS[r["event"]]["label"]))
+        except Exception:  # noqa: BLE001
+            p.append(r["event"])
+    p.append(i18n.t({"any": "jeder Lauf", "ok": "Lauf erfolgreich", "fail": "Lauf fehlgeschlagen", "stopped": "Lauf gestoppt"}[r["status"]])
+             if r["event"] == "run" or r["status"] != "any" else "")
+    if r["kind"] != "any":
+        p.append(i18n.t({"real": "echter Lauf", "dry": "Testlauf", "verify": "Prüflauf", "restoretest": "Wiederherstellungs-Test"}[r["kind"]]))
+    for k, lab in (("min_copied", "ab {0} kopierten Dateien"), ("min_deleted", "ab {0} gelöschten Dateien"),
+                   ("min_errors", "ab {0} Fehlern"), ("min_gb", "ab {0} GB"), ("min_minutes", "ab {0} Minuten Laufzeit"),
+                   ("streak", "ab {0} Fehlern in Folge")):
+        if r[k]:
+            p.append(i18n.t(lab, r[k]))
+    if r["zero_copied"]:
+        p.append(i18n.t("nichts kopiert"))
+    if r["recovered"]:
+        p.append(i18n.t("wieder ok nach Fehler"))
+    if r["from"] and r["to"]:
+        p.append(i18n.t("zwischen {0} und {1} Uhr", r["from"], r["to"]))
+    if r["days"]:
+        p.append(", ".join(i18n.t(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][d]) for d in r["days"]))
+    if r["jobs"]:
+        p.append(i18n.t("{0} Aufgabe(n)", len(r["jobs"])))
+    if r["groups"]:
+        p.append(i18n.t("{0} Gruppe(n)", len(r["groups"])))
+    if r["dest_remote"]:
+        p.append(i18n.t("Ziel {0}", r["dest_remote"]))
+    sep = " " + i18n.t("oder") + " " if r["match"] == "any" else " · "
+    head = sep.join(x for x in p if x)
+    act = {"send": i18n.t("senden"), "skip": i18n.t("nicht senden"), "summary": i18n.t("in die Morgen-Zusammenfassung")}[r["action"]]
+    if r["action"] == "send" and r["channels"]:
+        names = {"webhook": "Webhook", "smtp": "E-Mail", "telegram": "Telegram", "apprise": "Apprise"}
+        act += " (" + ", ".join(names[c] for c in r["channels"]) + ")"
+    if r["action"] == "send" and r["every_min"]:
+        act += " · " + i18n.t("höchstens alle {0} Minuten", r["every_min"])
+    return (head or i18n.t("immer")) + " → " + act
+
+
 def describe(settings, job):
     """Kurzbeschreibung fuer die Uebersicht, z. B. 'bei Fehler: Telegram, E-Mail'."""
     when, eff = effective(settings, job)
@@ -92,6 +289,8 @@ def classify(line):
     """Ordnet eine rclone-Logzeile ein: error, copied, deleted, warn, notice oder other."""
     if "ERROR :" in line or "CRITICAL:" in line:
         return "error"
+    if "INFO  : ▶ " in line:
+        return "current"   # gerade uebertragene Datei (seit 1.61.0)
     if "Copied (" in line or "Skipped copy as --dry-run" in line or "Skipped update modification time as --dry-run" in line:
         return "copied"
     if ("Deleted" in line and "INFO  :" in line) or "Moved into backup dir" in line or "Skipped delete as --dry-run" in line \
@@ -107,7 +306,7 @@ def classify(line):
 
 # Statuszeilen (--stats-one-line) und reine Hinweise von rclone sind keine Warnungen
 _STATS_LINE = re.compile(r"NOTICE:\s*(?:[\d.]+\s*[KMGTPE]?i?B(?:ytes)?\s*/|Transferred:|Checks:|Elapsed time:|Errors:|Deleted:|Renamed:|Server Side)")
-_QUIET_NOTICE = re.compile(r"NOTICE: (?:Config file .* not found|Encrypted drive|.*: Dry run|.*Skipped (?:copy|delete|update|move|make directory|remove directory|set directory modification time) as --dry-run)")
+_QUIET_NOTICE = re.compile(r"NOTICE: (?:Serving remote control|Config file .* not found|Encrypted drive|.*: Dry run|.*Skipped (?:copy|delete|update|move|make directory|remove directory|set directory modification time) as --dry-run)")
 
 
 def summarize_log(path):
@@ -130,6 +329,7 @@ def summarize_log(path):
 
 
 VERSION = ""
+EVENT_HOOK = None   # von app.py gesetzt: bell.from_event
 
 
 def _dur(sec):
@@ -163,6 +363,11 @@ def event(settings, kind, values, job_cfg=None, **fields):
           "dry_run": False, "duration": 0, "source": "", "dest": "", "copied": 0, "deleted": 0, "errors": []}
     ev.update(fields)
     vals["ok"] = "true" if ev.get("ok") else "false"
+    if EVENT_HOOK:   # Glocke (seit 1.61.0): jede Meldung landet auch dort
+        try:
+            EVENT_HOOK(kind, ev)
+        except Exception:  # noqa: BLE001
+            pass
     return ev
 
 
@@ -348,14 +553,43 @@ def quiet_blocks(settings, ev):
     return settings.get("quiet_mode") == "none"
 
 
-def send(settings, ev, only=None, force=False):
+SUMMARY_HOOK = None   # von app.py gesetzt: digest.queue(title, text)
+NO_RULES = {"test", "report", "summary"}
+
+
+def event_rules(settings, ev):
+    """Regeln fuer Ereignisse ausser Laeufen (seit 1.61.0): nur Regeln, die genau dieses Ereignis oder 'jedes' nennen."""
+    kind = ev.get("event") or ""
+    if kind in NO_RULES or kind in ("run_ok", "run_fail"):
+        return None, []
+    rules = [r for r in clean_rules(settings.get("notify_rules") or []) if r["event"] != "run"]
+    if not rules:
+        return None, []
+    info = {"event": kind, "job_id": ev.get("job_id") or "", "status": ev.get("status"), "errors": len(ev.get("errors") or [])}
+    act, chans, _ = decide(rules, info)
+    return act, chans
+
+
+def send(settings, ev, only=None, force=False, channels=None):
     """Schickt an alle aktiven Kanaele (oder nur einen). Liefert {kanal: None | Fehlertext}.
-    In der Ruhezeit bleibt das Ergebnis leer, ausser force=True (Tests)."""
+    In der Ruhezeit bleibt das Ergebnis leer, ausser force=True (Tests). channels: nur diese Kanaele (Regel „Wohin“)."""
     results = {}
     if not only and not force and quiet_blocks(settings, ev):
         return results
+    if not only and not force and channels is None:
+        act, chans = event_rules(settings, ev)
+        if act == "skip":
+            return results
+        if act == "summary":
+            if SUMMARY_HOOK:
+                SUMMARY_HOOK(ev.get("title") or "", ev.get("message") or "")
+            return results
+        if chans:
+            channels = chans
     for name, fn in CHANNELS.items():
         if only and name != only:
+            continue
+        if channels and name not in channels:
             continue
         if not only and not settings.get(f"{name}_enabled"):
             continue

@@ -70,6 +70,15 @@ import msgtpl
 import notify
 import passkeys
 import roles
+import bell
+import liveview
+import engines
+import plus
+import digest
+import insights
+import filetools
+import importers
+import assist
 import jobgroups
 import hooks
 import bot
@@ -694,7 +703,7 @@ def job_tags(job):
 
 
 def _cmd_tail(job, cmd):
-    cmd = cmd + SPEED_FLAGS[speed_of(job)]   # eigene Optionen stehen danach und haben damit Vorrang
+    cmd = cmd + SPEED_FLAGS[speed_of(job)] + plus.heal_flags(job)   # eigene Optionen stehen danach und haben damit Vorrang
     extra = shlex.split(job.get("extra_flags", "") or "")
     if not any(a == "--bwlimit" or a.startswith("--bwlimit=") for a in extra):   # eigene Option hat Vorrang
         tt = bwlimit.timetable(bwlimit.for_job(load_settings(), job))
@@ -704,7 +713,13 @@ def _cmd_tail(job, cmd):
 
 
 def build_sync_cmd(job, dry_run, mode="full", max_age=None):
-    """mode=full: rclone sync (Spiegel). mode=delta: rclone copy nur kuerzlich geaenderter Dateien, ohne Loeschen."""
+    """mode=full: rclone sync (Spiegel). mode=delta: rclone copy nur kuerzlich geaenderter Dateien, ohne Loeschen.
+    Seit 1.61.0 je nach Programm der Aufgabe auch rsync oder restic (engines.py)."""
+    eng = engines.engine_of(job)
+    if eng == "rsync":
+        return engines.rsync_cmd(job, dry_run, mode)
+    if eng == "restic":
+        return engines.restic_cmd(job, dry_run)
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     delta = mode == "delta"
     cmd = [
@@ -1092,6 +1107,11 @@ def notify_update(st, force=False):
     """Benachrichtigung 'neue Version verfuegbar', je Version nur einmal (force: trotzdem, z. B. Test)."""
     s = load_settings()
     latest = st.get("latest")
+    if latest and update.newer(latest, VERSION) and s.get("bell_update") != latest:
+        s["bell_update"] = latest
+        save_settings(s)
+        bell.add("update_available", i18n.t("⬆️ MirrorSync {0} verfügbar", latest, lang=i18n.default_lang),
+                 i18n.t("Installiert ist {0}.", VERSION, lang=i18n.default_lang), link="/settings/updates")
     if not s.get("update_notify") or not update.newer(latest, VERSION) or (s.get("update_notified") == latest and not force):
         return None
     eff = dict(s)
@@ -1245,13 +1265,61 @@ def migrate_logs():
         save_jobs(jobs)
 
 
+def rule_info(job_id, job, status, duration, dry, log_path=None, mode="full", entry=None):
+    """Werte, gegen die Benachrichtigungs-Regeln pruefen (seit 1.61.0)."""
+    hist = (load_jobs().get(job_id) or job).get("history") or []
+    if entry is None and hist:
+        entry = hist[0]
+    rest = hist[1:] if entry is not None and hist and hist[0] is entry or (hist and entry and hist[0].get("run") == entry.get("run")) else hist
+    bad = ("fehler", "abgebrochen")
+    streak = 0
+    if status in bad:
+        streak = 1
+        for h in rest:
+            if h.get("status") in bad:
+                streak += 1
+            else:
+                break
+    if log_path:
+        copied, deleted, errors = notify.summarize_log(log_path)
+        errors = len(errors)
+    else:
+        copied, deleted, errors = (entry or {}).get("copied", 0), (entry or {}).get("deleted", 0), (entry or {}).get("errors", 0)
+    groups = [gid for gid, gr in (group_store.load() or {}).items() if job_id in (gr.get("jobs") or [])]
+    remotes = sorted({remote_exec.remote_of(d) for d in [job.get("dest", "")] + [t.get("dest", "") for t in extra_targets(job)]} - {""})
+    return {"event": "run_ok" if status == "ok" else "run_fail", "status": status, "dry": dry, "mode": mode,
+            "restore_only": bool((entry or {}).get("restore_only")), "copied": copied, "deleted": deleted, "errors": errors,
+            "bytes": int((entry or {}).get("bytes") or 0), "duration": duration, "streak": streak,
+            "recovered": status == "ok" and bool(rest) and rest[0].get("status") in bad,
+            "job_id": job_id, "groups": groups, "remotes": remotes}
+
+
 def send_notifications(job_id, job, status, duration, dry, log_path, by="", mode="full", extra=None, force=False):
     settings = load_settings()
+    chans = []
     when, eff = notify.effective(settings, job)
-    if not force and not notify.should_send(when, status == "ok"):
-        return
+    if not force:
+        if when == "never":
+            return
+        if dry and not notify.dry_allowed(settings, job):   # Testlaeufe melden? global und je Aufgabe (seit 1.61.0)
+            return
+        if when == "rules":   # Regeln Wenn/Dann/Wohin: erste passende entscheidet (seit 1.61.0)
+            act, chans, _r = notify.decide(notify.rules_for(settings, job), rule_info(job_id, job, status, duration, dry, log_path, mode))
+            if act != "send":
+                if act == "summary":
+                    digest.queue(f"{'✅' if status == 'ok' else '❌'} {job.get('name', job_id)}: {i18n.t(_DSTATUS.get(status, status), lang=i18n.default_lang)}")
+                return
+        elif not notify.should_send(when, status == "ok"):
+            return
+        if when != "rules" and digest.defer(settings, status, dry) and mode != "verify":   # kommt mit der Morgen-Zusammenfassung
+            try:
+                with open(log_path, "a", encoding="utf-8") as f:
+                    f.write(i18n.t("Benachrichtigung: kommt mit der Morgen-Zusammenfassung.") + "\n")
+            except OSError:
+                pass
+            return
     ev = notify.build_event(dict(job, dest=effective_dest(job)), status, duration, dry, log_path, settings, by, mode, extra)
-    results = notify.send(eff, ev)
+    results = notify.send(eff, ev, channels=chans or None) if when == "rules" and not force else notify.send(eff, ev)
     if results:
         with open(log_path, "a", encoding="utf-8") as f:
             for ch, err in results.items():
@@ -1266,7 +1334,10 @@ def prune_versions(job):
     Liefert Log-Zeilen."""
     keep = int(job.get("versions_keep") or 0)
     days = int(job.get("versions_days") or 0)
-    if not job.get("versioning") or (not keep and not days):
+    gfs = bool(job.get("versions_gfs"))   # Aufbewahrung nach Staffel (seit 1.61.0)
+    if engines.engine_of(job) == "restic":
+        return []   # restic raeumt selbst auf (forget --prune nach dem Lauf)
+    if not job.get("versioning") or (not keep and not days and not gfs):
         return []
     base = data_dest(job).rstrip("/") + ".versions"
     rc, out = rclone("lsjson", base, "--dirs-only", timeout=120)
@@ -1277,9 +1348,12 @@ def prune_versions(job):
     except ValueError:
         return []
     drop = set()
-    if keep and len(names) > keep:
+    if gfs:
+        g_ = plus.gfs_of(job)
+        drop.update(set(names) - plus.gfs_keep(names, g_["keep_daily"], g_["keep_weekly"], g_["keep_monthly"], g_["keep_yearly"]))
+    elif keep and len(names) > keep:
         drop.update(names[:len(names) - keep])
-    if days:
+    if days and not gfs:
         limit = (datetime.datetime.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%d_%H%M%S")
         drop.update(n for n in names if n < limit)
     lines = []
@@ -1300,12 +1374,17 @@ class RunHandle:
         self.proc = None
         self.procs = set()    # seit 1.59.0: mehrere Ziele gleichzeitig
         self.stopped = False
+        self.paused = False   # seit 1.61.0: Pause aus der Live-Grafik bzw. im Akkubetrieb
+        self.rcinfo = {}      # pid -> Fernsteuerung (Port, Zugang) fuer die Live-Grafik
+        self.job_id = ""
         self._l = threading.Lock()
 
     def set(self, proc):
         with self._l:
             self.proc = proc
             self.procs.add(proc)
+            if self.paused and not self.stopped:
+                liveview._suspend(proc, True)
             if self.stopped:
                 try:
                     proc.terminate()
@@ -1313,6 +1392,8 @@ class RunHandle:
                     pass
 
     def terminate(self):
+        if self.paused:   # angehaltene Prozesse erst weiterlaufen lassen, sonst kommt das Beenden nie an
+            liveview.set_paused(self, False)
         with self._l:
             self.stopped = True
             for p in list(self.procs) + ([self.proc] if self.proc is not None else []):
@@ -1326,13 +1407,22 @@ class RunHandle:
         """rclone-Schritt starten und warten. out = offene Datei fuer stdout/stderr."""
         if self.stopped:
             return -15
+        if engines.is_engine(cmd):   # rsync oder restic (seit 1.61.0)
+            return engines.run(self, cmd, out)
+        info = None
+        if liveview.wants_rc(cmd):
+            flags, info = liveview.rc_flags()
+            cmd = list(cmd) + flags
         proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
+        if info:
+            self.rcinfo[proc.pid] = info
         self.set(proc)
         try:
             return proc.wait()
         finally:
             with self._l:
                 self.procs.discard(proc)
+                self.rcinfo.pop(proc.pid, None)
 
 
 VERIFY_WHEN = ("off", "always", "daily", "weekly")
@@ -1503,6 +1593,8 @@ def _same_file(a, b):
 def _restore_test(job, job_id, w, handle):
     """Wiederherstellungs-Test: zufaellige Dateien aus dem Ziel zurueckholen und Byte fuer Byte mit der Quelle vergleichen."""
     count = _int(job.get("restore_files"), 5, 1, 50)
+    if engines.engine_of(job) == "restic":
+        return engines.restore_test(dict(job, _id=job_id), w, handle, count)
     max_b = _int(job.get("restore_max_mb"), 100, 1, 10240) * 1024 * 1024
     dst, src = data_dest(job), job["source"]
     t0 = time.time()
@@ -1842,6 +1934,8 @@ def crypt_hashes(job):
 
 def _verify(job, job_id, w, handle):
     """Pruefung nach dem Lauf (rclone check): Sind Quelle und Ziel 1:1 gleich?"""
+    if engines.engine_of(job) == "restic":
+        return engines.verify(dict(job, _id=job_id), w, handle)
     method = job.get("verify_method") if job.get("verify_method") in VERIFY_METHODS else "auto"
     comb = os.path.join(LOG_DIR, job_id, f".verify-{uuid.uuid4().hex[:8]}.txt")
     tmp = comb + ".log"
@@ -1961,6 +2055,7 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
             else:
                 w(i18n.t("=== .nosync: Suche fehlgeschlagen ({0}), es gelten die Ordner vom letzten Lauf. ===", err.strip()[-200:]))
         if rc is None and mode in ("full", "livesync") and not dry and not is_bisync(job) and not opts.get("guard_ok") \
+                and engines.engine_of(job) != "restic" \
                 and (not opts.get("targets") or "main" in opts["targets"]):
             rc = _precheck(job, job_id, w, handle, mode, opts.get("max_age"), info)
         if rc is None and mode == "verify" and opts.get("restore_only"):
@@ -1977,11 +2072,21 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
         elif rc is None:
             only = [x for x in (opts.get("targets") or []) if x]
             do_main = not only or "main" in only
-            tg = [t for t in extra_targets(job) if t["on"] and (not only or t["id"] in only)] if cmd_fn and not is_bisync(job) else []
+            tg = [t for t in extra_targets(job) if t["on"] and (not only or t["id"] in only)] \
+                if cmd_fn and not is_bisync(job) and engines.engine_of(job) != "restic" else []
             if do_main:
-                cmd = cmd_fn(job)
-                w("$ " + " ".join(shlex.quote(c) for c in cmd) + "\n")
-                rc = handle.run(cmd, logf)
+                try:
+                    cmd = cmd_fn(job)
+                except ValueError as e:   # rsync/restic kann diese Aufgabe nicht ausfuehren (seit 1.61.0)
+                    cmd = None
+                    w(i18n.t("=== Abgebrochen: {0} ===", str(e)))
+                    rc, info["no_retry"] = 1, True
+                if cmd is not None:
+                    eng = engines.engine_of(job)
+                    if eng != "rclone":
+                        w(i18n.t("=== Programm: {0} ===", eng))
+                    w("$ " + " ".join(shlex.quote(c) for c in cmd) + "\n")
+                    rc = handle.run(cmd, logf)
                 if rc == 0 and not dry:
                     try:
                         for line in prune_versions(job):
@@ -2024,7 +2129,18 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
             if not _script(job, job_id, "post", w, run_id, "ok" if okish else "fehler"):
                 info["script_post_failed"] = True
                 info["no_retry"] = True
+    heal_lvl = 0
+    try:
+        heal_lvl = plus.selfheal_after_run(job_id, job, rc, mode, dry, log_path, w)
+    except Exception as e:  # noqa: BLE001
+        w(f"Selbstheilung: {e}")
     info["retry"] = _retry_plan(job_id, job, rc, info, mode, dry, log_path, w)
+    if heal_lvl and not info["retry"] and rc not in (0, -15, 143):
+        at = datetime.datetime.now() + datetime.timedelta(minutes=5)
+        att = info.get("attempt", 0) + 1
+        info["retry"] = {"attempt": att, "of": max(len(retry_delays(job)), att), "at": at.strftime("%Y-%m-%d %H:%M:%S"), "minutes": 5,
+                         "heal": True}
+        w(i18n.t("=== Neuer Versuch mit den angepassten Einstellungen in 5 Minuten ({0}). ===", at.strftime("%H:%M")))
     if info["retry"] and info["solo"]:
         info["retry"]["solo"] = True   # Wiederholung startet ebenfalls ohne Folgeaufgaben
     if woke and job.get("wol_sleep") and not info["retry"]:
@@ -2032,6 +2148,13 @@ def _pipeline(job_id, job, handle, cmd_fn, logf, started, dry, by, run_id, log_p
             _wol_sleep(job_id, job, w)
         except Exception as e:  # noqa: BLE001
             w(f"Wake-on-LAN: {e}")
+    override = liveview.when_done(job_id)
+    if not info["retry"] and ((override and override != "none") or (not override and mode == "full" and not dry and not handle.stopped)):
+        try:   # Abschluss-Aktion (seit 1.61.0), „Wenn fertig“ aus der Live-Grafik hat Vorrang
+            ok_run = rc == 0 and (info.get("verify") or {}).get("result") in (None, "ok")
+            plus.run_after_action(job_id, job, ok_run, woke, w, override)
+        except Exception as e:  # noqa: BLE001
+            w(f"Abschluss-Aktion: {e}")
     _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode, info)
 
 
@@ -2149,13 +2272,19 @@ def cancel_retry(job_id):
         pass
 
 
-def send_job_event(job, kind, values):
+def send_job_event(job, kind, values, job_id=""):
     """Ereignis einer Aufgabe (Loeschwarnung, Speicher) an deren Kanaele senden, unabhaengig von „nur bei Fehler“."""
     settings = load_settings()
     when, eff = notify.effective(settings, job)
+    base = {"job": job.get("name", ""), "quelle": job.get("source", ""), "ziel": effective_dest(job)}
+    try:   # Glocke (seit 1.61.0), unabhaengig von den Benachrichtigungen der Aufgabe
+        _ev = notify.event(settings, kind, dict(base, **values), job)
+        jid = job_id or next((k for k, v in load_jobs().items() if v.get("name") == job.get("name")), "")
+        bell.add(kind, _ev["title"], _ev["message"], job=jid, link=f"/job/{jid}/log" if jid else "")
+    except Exception:  # noqa: BLE001
+        pass
     if when == "never":
         return {}
-    base = {"job": job.get("name", ""), "quelle": job.get("source", ""), "ziel": effective_dest(job)}
     ev = notify.event(eff, kind, dict(base, **values), job, job=job.get("name", ""), status=kind, ok=False,
                       source=job.get("source", ""), dest=effective_dest(job))
     return notify.send(eff, ev)
@@ -2170,10 +2299,17 @@ def _volume_check():
     """Nach jedem Lauf: Datenvolumen des Monats gegen das Limit pruefen und einmal je Stufe melden."""
     s = load_settings()
     vol = monitor.volume_state(s)
-    if not vol or not s.get("volume_notify", True):
+    if not vol:
         return
     level = 100 if vol["exceeded"] else (vol["warn_pct"] if vol["warn"] else 0)
     key = f"{vol['month']}:{level}"
+    if level and s.get("bell_volume") != key:
+        s["bell_volume"] = key
+        save_settings(s)
+        bell.add("volume_limit", i18n.t("📶 {0} % des Datenvolumens verbraucht", int(vol["pct"]), lang=i18n.default_lang),
+                 f"{human_bytes(vol['used'])} / {human_bytes(vol['limit'])}", link="/settings/monitoring#volume")
+    if not s.get("volume_notify", True):
+        return
     if not level or (s.get("volume_notified") or "") >= key and (s.get("volume_notified") or "")[:7] == vol["month"]:
         return
     s["volume_notified"] = key
@@ -2328,6 +2464,12 @@ def _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode="full
             print(f"Statistik: {e}", flush=True)
     if retry:
         _schedule_retry(job_id, retry)
+    try:
+        liveview.finish(job_id, status)
+    except Exception:  # noqa: BLE001
+        pass
+    if entry and not hold and not win_stop and not retry:
+        _bell_run(job_id, job, entry, mode)
     threading.Thread(target=_queue_next, daemon=True).start()   # freier Platz: naechste wartende Aufgabe
     _mqtt_push()
     if quiet:
@@ -2343,7 +2485,7 @@ def _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode="full
         ex = "\n".join("• " + x for x in hold.get("examples", [])[:10])
         res = send_job_event(job, "delete_hold", {"loeschungen": str(hold["deleted"]), "dateien": str(hold["total"]),
                                                   "prozent": str(int(hold["pct"])), "grenze": str(hold["threshold"]), "beispiele": ex,
-                                                  "link": _public_link(f"/job/{job_id}/log")})
+                                                  "link": _public_link(f"/job/{job_id}/log")}, job_id=job_id)
         _log_results(log_path, res)
         cleanup_logs(job_id)
         return   # angehalten: keine Folgeaufgaben, bis freigegeben
@@ -2351,7 +2493,8 @@ def _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode="full
     if sl:
         res = send_job_event(job, "space_low", {"frei": human_bytes(sl["free"]), "benoetigt": human_bytes(sl["need"]),
                                                 "mindestens": human_bytes(sl["min"]) if sl["min"] else "–",
-                                                "aktion": i18n.t("Lauf abgebrochen" if sl["stop"] else "Lauf läuft trotzdem", lang=i18n.default_lang)})
+                                                "aktion": i18n.t("Lauf abgebrochen" if sl["stop"] else "Lauf läuft trotzdem", lang=i18n.default_lang)},
+                             job_id=job_id)
         _log_results(log_path, res)
     if retry:
         cleanup_logs(job_id)
@@ -2384,6 +2527,22 @@ def _watch(job_id, job, rc, logf, started, dry, by, run_id, log_path, mode="full
     if (not delta or mode == "livesync") and mode != "verify" and not info.get("solo"):    # Live wie Spiegeln: Folgeaufgaben nach jeder Runde mit Aenderungen
         start_followers(job_id, status, dry, log_path)
     cleanup_logs(job_id)
+
+
+def _bell_run(job_id, job, entry, mode):
+    """Beendeten Lauf in die Glocke legen (seit 1.61.0)."""
+    L = i18n.default_lang
+    st = entry.get("status")
+    icon = {"ok": "✅", "fehler": "❌", "gestoppt": "⏹"}.get(st, "•")
+    kind = {"ok": "run_ok", "fehler": "run_fail", "gestoppt": "run_stopped"}.get(st, "run_fail")
+    what = {"verify": i18n.t("Prüflauf", lang=L), "live": "Live"}.get(entry.get("mode") or "", "")
+    stt = {"ok": "OK", "fehler": i18n.t("FEHLER", lang=L), "gestoppt": i18n.t("GESTOPPT", lang=L)}.get(st, st)
+    title = f"{icon} {job.get('name', job_id)} – {stt}" + (f" ({what})" if what else "") + (i18n.t(" (Testlauf)", lang=L) if entry.get("dry_run") else "")
+    body = i18n.t("Dauer {0} s, kopiert {1}, gelöscht {2}, Fehler {3}", entry.get("duration", 0), entry.get("copied", 0),
+                  entry.get("deleted", 0), entry.get("errors", 0), lang=L)
+    if entry.get("bytes"):
+        body += " · " + human_bytes(entry["bytes"])
+    bell.add(kind, title, body, job=job_id, link=f"/job/{job_id}/run/{entry.get('run')}", data={"run": entry.get("run"), "dry": entry.get("dry_run")})
 
 
 def _log_results(log_path, results):
@@ -2421,7 +2580,8 @@ def queue_view(visible=None):
         if not j or (visible and not visible(q["id"], j)):
             continue
         out.append({"id": q["id"], "name": j.get("name", q["id"]), "priority": q["prio"], "at": q["at"], "pos": n,
-                    "by": q["kw"].get("by", ""), "dry_run": bool(q["kw"].get("dry_run")), "mode": q["kw"].get("mode", "full")})
+                    "by": q["kw"].get("by", ""), "dry_run": bool(q["kw"].get("dry_run")), "mode": q["kw"].get("mode", "full"),
+                    "lock": plus.lock_conflict(q["id"], j) or ""})
     return out
 
 
@@ -2445,11 +2605,20 @@ def _queue_next():
     """Nach dem Ende eines Laufs: wartende Aufgaben nach Prioritaet starten, solange Plaetze frei sind."""
     lim = max_parallel()
     while True:
+        jobs = load_jobs()
         with _lock:
             if not _queue or (lim and len(_running) >= lim):
                 return
             _queue.sort(key=lambda x: (PRIO_ORDER.get(x["prio"], 1), x["seq"]))
-            q = _queue.pop(0)
+            q = None
+            for i, item in enumerate(_queue):   # Sperre aufs selbe Ziel (seit 1.61.0): wartende ueberspringen, deren Ziel belegt ist
+                jj = jobs.get(item["id"])
+                if jj and plus.lock_conflict(item["id"], jj, jobs=jobs) and item["kw"].get("mode") != "verify":
+                    continue
+                q = _queue.pop(i)
+                break
+            if q is None:
+                return
         kw = dict(q["kw"], _from_queue=True)
         kw["by"] = kw.get("by", "") + " (" + i18n.t("aus der Warteschlange", lang=i18n.default_lang) + ")"
         try:
@@ -2512,7 +2681,7 @@ def _mqtt_push():
 
 
 def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, resync=False, guard_ok=False, retry_attempt=0,
-              solo=False, restore_only=False, _from_queue=False, targets=None):
+              solo=False, restore_only=False, _from_queue=False, targets=None, _cond_ok=False):
     """Startet einen Job im Hintergrund. False, wenn er schon laeuft (Laeufe ueberlappen nie).
     mode=delta: Live-Lauf, kopiert nur seit dem letzten erfolgreichen Lauf geaenderte Dateien.
     mode=verify: nur pruefen, ob Quelle und Ziel 1:1 gleich sind.
@@ -2520,6 +2689,12 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
     solo: nur diese Aufgabe, Folgeaufgaben der Kette werden danach nicht gestartet (seit 1.56.0)."""
     call = dict(dry_run=dry_run, by=by, mode=mode, manual=manual, resync=resync, guard_ok=guard_ok, retry_attempt=retry_attempt,
                 solo=solo, restore_only=restore_only, targets=targets)
+    if not manual and not _cond_ok and job_id not in _running:
+        # Startbedingungen (seit 1.61.0): Ziel erreichbar, Netz/VPN, Akku, Wartungsfenster. Pruefen braucht Netzwerk, daher im Hintergrund.
+        j0 = load_jobs().get(job_id)
+        if j0 and plus.needs_check(j0):
+            threading.Thread(target=_cond_start, args=(job_id, call), daemon=True, name=f"cond-{job_id}").start()
+            return "waiting"
     with _lock:
         if job_id in _running:
             return False
@@ -2546,7 +2721,10 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
                     save_jobs(jobs_w)
             return False
         lim = max_parallel()
-        if lim and len(_running) >= lim:
+        other = plus.lock_conflict(job_id, job) if mode != "verify" else None
+        if other and mode == "delta":
+            return False   # Live-Runde: die naechste Runde holt alles nach
+        if other or (lim and len(_running) >= lim):
             # Alle Plaetze belegt: in die Warteschlange (Live-Runden entfallen, die naechste Runde holt alles nach)
             if mode == "delta":
                 return False
@@ -2554,7 +2732,8 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
                 return "queued"
             _queue_seq[0] += 1
             _queue.append({"id": job_id, "kw": call, "prio": job.get("priority") if job.get("priority") in PRIORITIES else "normal",
-                           "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "seq": _queue_seq[0]})
+                           "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "seq": _queue_seq[0],
+                           "lock": other or ""})
             return "queued"
         max_age = None
         if mode == "delta" and job.get("dry_run"):
@@ -2593,7 +2772,7 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
                 for side in bisync_missing:
                     rclone("mkdir", side, timeout=30)
         else:
-            cmd_fn = lambda jb: build_sync_cmd(jb, dry_run, mode, max_age)
+            cmd_fn = lambda jb: build_sync_cmd(dict(jb, _id=job_id), dry_run, mode, max_age)
         os.makedirs(os.path.join(LOG_DIR, job_id), exist_ok=True)
         run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         n = 2
@@ -2629,11 +2808,13 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
                        f"ohne Löschen ===\n")
         if retry_attempt:
             logf.write(f"=== Neuer Versuch {retry_attempt} von {len(retry_delays(job))} nach einem Fehler ===\n")
+        if plus.heal_flags(job) and mode in ("full", "delta", "livesync"):
+            logf.write("=== " + plus.heal_text(job) + " (" + " ".join(plus.heal_flags(job)) + ") ===\n")
         handle = RunHandle()
         _running[job_id] = handle
         _current_run[job_id] = run_id
         _win_started[job_id] = bool(wcfg) and timewin.inside(wcfg) and not dry
-        fields = dict(last_status="laeuft", window_wait="")
+        fields = dict(last_status="laeuft", window_wait="", cond_wait=None)
         if guard_ok or (manual and job.get("delete_hold") and mode != "verify"):
             fields["delete_hold"] = None
         if mode != "verify":
@@ -2650,9 +2831,69 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
                 for x in opts["targets"])) + " ===\n")
         if solo:
             logf.write("=== Nur diese Aufgabe: Folgeaufgaben werden danach nicht gestartet. ===\n")
+    try:
+        liveview.start(job_id, run_id, handle, job.get("name", job_id), logf)
+    except Exception as e:  # noqa: BLE001
+        print(f"Live-Grafik: {e}", flush=True)
     threading.Thread(target=_pipeline, args=(job_id, job, handle, cmd_fn, logf, time.time(), dry, by, run_id, log_path, mode, opts),
                      daemon=True).start()
     return True
+
+
+def _cond_start(job_id, call):
+    """Startbedingungen pruefen; erfuellt: starten, sonst spaeter erneut versuchen (bis zur Hoechstwartezeit)."""
+    job = load_jobs().get(job_id)
+    if not job:
+        return
+    try:
+        res = plus.check(job_id, job)
+    except Exception as e:  # noqa: BLE001
+        print(f"Startbedingung {job_id}: {e}", flush=True)
+        res = None
+    if res is None:
+        start_job(job_id, **call, _cond_ok=True)
+        return
+    if call.get("mode") == "delta":
+        return   # Live-Runde entfaellt einfach
+    now = datetime.datetime.now()
+    cw = job.get("cond_wait") or {}
+    since = cw.get("since") or now.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        waited = (now - datetime.datetime.strptime(since, "%Y-%m-%d %H:%M:%S")).total_seconds() / 3600
+    except ValueError:
+        waited = 0
+    name = job.get("name", job_id)
+    L = i18n.default_lang
+    if res.get("skip") or waited >= plus.cond_max_hours(job):
+        update_job(job_id, cond_wait=None)
+        audit_log.add("System", "job", "Start ausgelassen", name, i18n.t(res["reason"], lang=L))
+        bell.add("cond_skip", i18n.t("⏭ {0}: Start ausgelassen", name, lang=L),
+                 i18n.t("{0}. Der nächste reguläre Start wird wieder versucht.", i18n.t(res["reason"], lang=L), lang=L), job=job_id)
+        return
+    nxt = res["retry_at"]
+    kw = {k: v for k, v in call.items() if k not in ("targets",) or v}
+    update_job(job_id, cond_wait={"since": since, "reason": res["reason"], "code": res["code"], "next": nxt.strftime("%Y-%m-%d %H:%M:%S"),
+                                  "kw": kw})
+    if not cw:
+        bell.add("cond_wait", i18n.t("⏳ {0} wartet", name, lang=L),
+                 i18n.t("{0}. Neuer Versuch um {1}.", i18n.t(res["reason"], lang=L), nxt.strftime("%H:%M"), lang=L), job=job_id)
+    _schedule_cond(job_id, nxt, kw)
+    _mqtt_push()
+
+
+def _schedule_cond(job_id, at, kw):
+    if at < datetime.datetime.now():
+        at = datetime.datetime.now() + datetime.timedelta(seconds=20)
+    scheduler.add_job(start_job, DateTrigger(run_date=at, timezone=TZ), args=[job_id], kwargs=dict(kw or {}),
+                      id=job_id + ":cond", replace_existing=True, misfire_grace_time=3600)
+
+
+def cond_cancel(job_id):
+    try:
+        scheduler.remove_job(job_id + ":cond")
+    except Exception:  # noqa: BLE001
+        pass
+    update_job(job_id, cond_wait=None)
 
 
 def window_tick(now=None):
@@ -2851,7 +3092,14 @@ def schedule_all():
                                   misfire_grace_time=3600, coalesce=True, max_instances=1)
             except ValueError:
                 pass
+    _schedule_161(st)
     for job_id, job in load_jobs().items():
+        cw = job.get("cond_wait")
+        if cw and cw.get("next") and job.get("enabled") is not False:   # wartet auf Startbedingung (seit 1.61.0)
+            try:
+                _schedule_cond(job_id, datetime.datetime.strptime(cw["next"], "%Y-%m-%d %H:%M:%S"), cw.get("kw") or {})
+            except (ValueError, TypeError):
+                pass
         if job.get("retry_pending") and job.get("enabled") is not False:
             _schedule_retry(job_id, job["retry_pending"])   # geplante Wiederholung (auch nach einem Neustart)
         if is_paused(job):
@@ -2885,6 +3133,52 @@ def schedule_all():
                 continue
             scheduler.add_job(start_job, trigger, args=[job_id], id=job_id,
                               misfire_grace_time=3600, coalesce=True, max_instances=1)
+
+
+def _schedule_161(st):
+    """Zeitplaene der Funktionen aus 1.61.0."""
+    scheduler.add_job(plus_tick, IntervalTrigger(minutes=1, timezone=TZ), id="_plus", coalesce=True, max_instances=1)
+    scheduler.add_job(bell.prune, CronTrigger(hour=3, minute=17, timezone=TZ), id="_bellprune", coalesce=True, max_instances=1,
+                      misfire_grace_time=3600)
+    dc = digest.cfg(st)
+    if dc["summary_enabled"]:
+        h, m = dc["summary_to"].split(":")
+        scheduler.add_job(digest.send, CronTrigger(hour=int(h), minute=int(m), timezone=TZ), id="_summary", coalesce=True,
+                          max_instances=1, misfire_grace_time=3600)
+    every = insights.health_every(st)
+    if every:
+        scheduler.add_job(insights.probe_all, IntervalTrigger(minutes=every, timezone=TZ), id="_health", coalesce=True,
+                          max_instances=1, misfire_grace_time=600)
+    ic = filetools.index_cfg(st)
+    if ic["enabled"] and ic["locs"]:
+        h, m = ic["time"].split(":")
+        scheduler.add_job(filetools.index_all, CronTrigger(hour=int(h), minute=int(m), timezone=TZ), id="_fileindex", coalesce=True,
+                          max_instances=1, misfire_grace_time=3600)
+
+
+_BAT = {"paused": set()}
+
+
+def plus_tick():
+    """Jede Minute: im Akkubetrieb laufende Aufgaben anhalten (Einstellung „Pause im Akkubetrieb“) und am Netz fortsetzen."""
+    try:
+        mode = plus.battery_mode()
+        bat = plus.on_battery() if mode == "pause" else False
+    except Exception:  # noqa: BLE001
+        return
+    if bat:
+        for jid, h in list(_running.items()):
+            if not getattr(h, "paused", False):
+                liveview.set_paused(h, True)
+                _BAT["paused"].add(jid)
+                audit_log.add("System", "run", "Pausiert (Akkubetrieb)", load_jobs().get(jid, {}).get("name", jid))
+    elif _BAT["paused"]:
+        for jid in list(_BAT["paused"]):
+            h = _running.get(jid)
+            if h is not None and getattr(h, "paused", False):
+                liveview.set_paused(h, False)
+                audit_log.add("System", "run", "Fortgesetzt (Netzbetrieb)", load_jobs().get(jid, {}).get("name", jid))
+        _BAT["paused"].clear()
 
 
 def next_run(job_id):
@@ -3630,6 +3924,7 @@ def _record_login(name, ok, reason="", count=True):
     audit_add("login", "angemeldet" if ok else "Anmeldung fehlgeschlagen", name[:64], detail=reason, user=name[:64] or "?")
     if not ok and not reason.startswith("Konto für") and not reason.startswith("Konto deaktiviert, bis"):
         _notify_fail(name[:64], reason, ip, loc)
+        _bell_login_fail(name[:64], reason, ip, loc)
     if not ok and count and not IPGUARD_OFF:
         hit = guard.register_fail(ip)
         if hit:
@@ -3638,6 +3933,9 @@ def _record_login(name, ok, reason="", count=True):
             login_log.add(user=name[:64], ok=False, reason=f"IP {net} automatisch gesperrt ({how})", ip=ip, iso=loc["iso"],
                           country=loc["name"], flag=loc["flag"], ua=ua)
             audit_add("access", "IP automatisch gesperrt", net, detail=f"{how}, zuletzt Benutzer „{name[:64]}“", user="System")
+            bell.add("ip_block", i18n.t("🚫 IP {0} gesperrt", net, lang=i18n.default_lang),
+                     i18n.t("{0} {1}, {2}, zuletzt Benutzer „{3}“", loc.get("flag", ""), loc.get("name", ""), how, name[:64], lang=i18n.default_lang),
+                     link="/settings/access#blocklist")
             if guard.load().get("notify"):
                 st = load_settings()
                 ev = notify.event(st, "ip_block", {"ip": net, "land": loc["name"], "flagge": loc["flag"],
@@ -3646,6 +3944,23 @@ def _record_login(name, ok, reason="", count=True):
                 ev["errors"] = [ev["message"]]
                 threading.Thread(target=notify.send, args=(st, ev), daemon=True).start()
     return ip, loc
+
+
+_bell_fails = {"n": 0, "at": 0, "lines": []}
+
+
+def _bell_login_fail(name, reason, ip, loc):
+    """Fehlversuche in der Glocke sammeln: innerhalb von 15 Minuten eine Meldung mit Zaehler."""
+    now = time.time()
+    if now - _bell_fails["at"] > 900:
+        _bell_fails.update(n=0, lines=[])
+    _bell_fails["n"] += 1
+    _bell_fails["at"] = now
+    _bell_fails["lines"] = (_bell_fails["lines"] + [f"{time.strftime('%H:%M:%S')} {name or '?'} · {ip} {loc.get('flag', '')} {loc.get('name', '')}: {reason}".strip()])[-10:]
+    n = _bell_fails["n"]
+    bell.add("login_fail", i18n.t("⚠️ {0} fehlgeschlagene Anmeldungen", n, lang=i18n.default_lang) if n > 1
+             else i18n.t("⚠️ Fehlgeschlagene Anmeldung", lang=i18n.default_lang), "\n".join(_bell_fails["lines"]),
+             link="/users/log", merge_minutes=15)
 
 
 INACTIVE_TEXT = {"deaktiviert": "Dieses Konto ist deaktiviert.", "gesperrt": "Dieses Konto ist zurzeit gesperrt."}
@@ -3755,6 +4070,8 @@ def _account_fail(name):
         store.save(all_users)
     if locked:
         ip, loc = _record_login(name, False, f"Konto {locked}", count=False)
+        bell.add("account_lock", i18n.t("🔒 Konto „{0}“ gesperrt", name, lang=i18n.default_lang),
+                 i18n.t("Konto {0}. Zuletzt von {1}.", locked, ip, lang=i18n.default_lang), link="/users")
         if notify_admin:
             st = load_settings()
             ev = notify.event(st, "account_lock", {"benutzer": name, "sperre": locked, "versuche": str(attempts), "ip": ip,
@@ -4003,7 +4320,7 @@ def index():
         trig = trigger_of(job)
         parent = jobs.get(job.get("after_job")) if trig == "after" else None
         rows.append(dict(job, id=job_id, eff_dest=effective_dest(job), running=job_id in _running, next_run=next_run(job_id),
-                         n_excludes=len(exclude_list(job)), n_select=len(selection_list(job)), notify_summary=notify.describe(settings, job),
+                         n_excludes=len(exclude_list(job)), engine_eff=engines.engine_of(job), n_select=len(selection_list(job)), notify_summary=notify.describe(settings, job),
                          trig=trig, depth=min(depth, 4), parent_name=parent["name"] if parent else None,
                          followers=[visible[c]["name"] for c in sorted(children.get(job_id, []), key=by_name)],
                          schedule_text=cron_text(job.get("schedule", "")),
@@ -4019,7 +4336,8 @@ def index():
         rows = [r for r in rows if tag.lower() in [t.lower() for t in r["tags"]]]
     grps = groups_view(g.access)
     return render_template("index.html", jobs=rows, auto_refresh=bool(_running) or bool(_queue), tags=all_tags(visible), tag=tag, groups=grps,
-                           maint=maintenance_state(settings), queue=queue_view(g.access.job_ok), max_par=max_parallel(settings))
+                           maint=maintenance_state(settings), queue=queue_view(g.access.job_ok), max_par=max_parallel(settings),
+                           favs=routes161.favorites())
 
 
 def size_text(job):
@@ -4524,7 +4842,9 @@ def job_notify_from_form(f, old=None):
     if f.get("notify_apprise_urls_clear"):
         ap_urls = ""
     return dict(
-        notify_mode=mode, notify_when="always" if f.get("notify_when") == "always" else "fail",
+        notify_mode=mode, notify_when=f.get("notify_when") if f.get("notify_when") in ("always", "rules") else "fail",
+        notify_dry=f.get("notify_dry") if f.get("notify_dry") in ("yes", "no") else ("global" if "notify_dry" in f else old.get("notify_dry", "global")),
+        notify_rules=_rules_from_form(f, old.get("notify_rules") or []),
         notify_webhook="notify_webhook" in f, notify_webhook_url=f.get("notify_webhook_url", "").strip(),
         notify_smtp="notify_smtp" in f, notify_smtp_to=f.get("notify_smtp_to", "").strip(),
         notify_telegram="notify_telegram" in f, notify_telegram_chat_id=f.get("notify_telegram_chat_id", "").strip(),
@@ -4532,6 +4852,132 @@ def job_notify_from_form(f, old=None):
         notify_apprise="notify_apprise" in f, notify_apprise_urls=ap_urls,
         notify_apprise_tag=f.get("notify_apprise_tag", "").strip(),
     )
+
+
+def _rules_from_form(f, old):
+    """Benachrichtigungs-Regeln aus dem Formular (verstecktes JSON-Feld notify_rules_json)."""
+    raw = f.get("notify_rules_json")
+    if raw is None:
+        return old
+    try:
+        data = json.loads(raw or "[]")
+    except ValueError:
+        return old
+    return notify.clean_rules(data if isinstance(data, list) else [])
+
+
+END_ALL = plus.AFTER_ACTIONS + plus.LOCAL_ACTIONS
+
+
+def _apply_engine(f, job, old):
+    """Programm der Aufgabe (rclone, rsync, restic, automatisch) und seine Optionen (seit 1.61.0)."""
+    t = i18n.t
+    on = lambda k: k in f and f.get(k) not in ("", "0", "false", "off", None)
+    if f.get("direction") == "backup":
+        eng = "restic"
+    elif "engine" in f:
+        eng = f.get("engine") if f.get("engine") in engines.ENGINES else "rclone"
+    else:
+        eng = old.get("engine") or "rclone"
+    if job.get("direction") == "bisync":
+        eng = "rclone"
+    if eng == "restic" and f.get("direction") not in (None, "backup") and "engine" not in f:
+        eng = "rclone"
+    job["engine"] = eng
+    job["rsync_inplace"], job["rsync_compress"], job["rsync_perms"] = on("rsync_inplace"), on("rsync_compress"), on("rsync_perms")
+    job["rsync_flags"] = str(f.get("rsync_flags", old.get("rsync_flags", "")) or "").strip()[:500]
+    job["restic_one_fs"] = on("restic_one_fs")
+    job["restic_flags"] = str(f.get("restic_flags", old.get("restic_flags", "")) or "").strip()[:500]
+    for k in ("rsync_flags", "restic_flags"):
+        try:
+            shlex.split(job[k])
+        except ValueError:
+            return t("Weitere Optionen: Anführungszeichen nicht geschlossen.")
+    if job.get("source") != old.get("source") or job.get("dest") != old.get("dest"):
+        job["rsync_checked"] = on("rsync_checked")
+    else:
+        job["rsync_checked"] = on("rsync_checked") or bool(old.get("rsync_checked"))
+    pw = str(f.get("restic_pw") or "")
+    if pw:
+        if "restic_pw2" in f and pw != str(f.get("restic_pw2") or ""):
+            return t("restic: Die beiden Passwörter sind nicht gleich.")
+        if len(pw) < 8:
+            return t("restic: Das Passwort muss mindestens 8 Zeichen haben.")
+        rc, ob = rclone("obscure", pw, timeout=15)
+        if rc != 0:
+            return t("restic: Passwort konnte nicht gespeichert werden.")
+        job["restic_pw"] = ob.strip()
+    else:
+        job["restic_pw"] = old.get("restic_pw", "")
+    if eng == "restic":
+        ok, why = engines.restic_support(job)
+        if not ok:
+            return why
+        if not job["restic_pw"]:
+            return t("restic: Für das Repository fehlt das Passwort.")
+    elif eng == "rsync":
+        if not engines.available()["rsync"]:
+            return t("rsync oder ssh fehlt hier (Windows: nicht unterstützt).")
+        ok, why = engines.rsync_support(job)
+        if not ok:
+            return why
+    return None
+
+
+def _apply_161(f, job, old):
+    """Felder aus 1.61.0: Staffel-Aufbewahrung, Selbstheilung, Startbedingungen, Ziel-Sperre, Abschluss-Aktion."""
+    t = i18n.t
+    val = lambda k, d="": str(f.get(k, d) or "").strip()
+    on = lambda k: k in f and f.get(k) not in ("", "0", "false", "off", None)
+    job["versions_gfs"] = on("versions_gfs")
+    for k in plus.GFS_KEYS:
+        v = val(k, plus.GFS_DEFAULTS[k])
+        if v and (not v.isdigit() or int(v) > 9999):
+            return t("Aufbewahrung nach Staffel: Anzahl als Zahl von 0 bis 9999.")
+        job[k] = str(int(v)) if v else "0"
+    if job["versions_gfs"] and not any(int(job[k]) for k in plus.GFS_KEYS):
+        return t("Aufbewahrung nach Staffel: bitte mindestens eine Stufe größer als 0 angeben.")
+    err = _apply_engine(f, job, old)
+    if err:
+        return err
+    job["selfheal_off"] = on("selfheal_off")
+    job["cond_reachable"] = on("cond_reachable")
+    job["cond_net"] = val("cond_net") if val("cond_net") in plus.COND_NET else "off"
+    job["cond_net_value"] = val("cond_net_value")[:200]
+    if job["cond_net"] != "off" and not job["cond_net_value"]:
+        return t("Nur in diesem Netz: bitte einen Wert angeben (Host:Port, Schnittstelle, Subnetz oder WLAN-Name).")
+    if job["cond_net"] == "subnet":
+        try:
+            ipaddress.ip_network(job["cond_net_value"], strict=False)
+        except ValueError:
+            return t("Nur in diesem Netz: Subnetz bitte wie 192.168.1.0/24 angeben.")
+    if job["cond_net"] == "host" and not re.match(r"^[A-Za-z0-9_.\-\[\]:]+:\d{1,5}$", job["cond_net_value"]):
+        return t("Nur in diesem Netz: Host bitte als Name:Port angeben, z. B. nas.vpn:22.")
+    for k, lo, hi, d, msg in (("cond_retry", 5, 720, "15", "Neuer Versuch nach: 5 bis 720 Minuten."),
+                              ("cond_max_wait", 1, 168, "12", "Höchstens warten: 1 bis 168 Stunden.")):
+        v = val(k)
+        if v and not (v.isdigit() and lo <= int(v) <= hi):
+            return t(msg)
+        job[k] = v
+    job["dest_lock_skip"] = on("dest_lock_skip")
+    if g.access.has("jobs.scripts"):
+        a = val("end_action")
+        job["end_action"] = a if a in END_ALL else "none"
+        job["end_when"] = val("end_when") if val("end_when") in plus.AFTER_WHEN else "ok"
+        job["end_host"] = val("end_host")[:200]
+        job["end_cmd"] = val("end_cmd")[:1000]
+        job["end_sudo"] = on("end_sudo")
+        if job["end_host"] and (job["end_host"] not in remote_exec.ssh_remotes() or not g.access.remote_ok(job["end_host"])):
+            return t("{0}: nur SFTP-Speicherorte (SSH), die du verwenden darfst.", job["end_host"])
+        if job["end_action"] == "command" and not job["end_cmd"]:
+            return t("Abschluss-Aktion: bitte den Befehl angeben.")
+    else:
+        for k in ("end_action", "end_when", "end_host", "end_cmd", "end_sudo"):
+            if k in old:
+                job[k] = old[k]
+            else:
+                job.pop(k, None)
+    return None
 
 
 SCRIPT_FIELDS = ("script_pre", "script_post", "script_host", "script_timeout", "script_pre_fail", "script_post_when",
@@ -4572,6 +5018,9 @@ def apply_extras(f, job, old):
     job["retry_on"] = "any" if val("retry_on") == "any" else "network"
     job["nosync"] = "nosync" in f
     job["health_max_age"] = val("health_max_age").replace(",", ".")
+    err161 = _apply_161(f, job, old)
+    if err161:
+        return err161
     if g.access.has("jobs.scripts"):
         for k in SCRIPT_FIELDS:
             if k in ("snapshot_sudo", "wol_sleep"):
@@ -4896,6 +5345,12 @@ def edit_job(job_id=None):
     if job_id and job_id not in jobs:
         abort(404)
     job = dict(jobs.get(job_id, EMPTY_JOB))
+    tpl_name = ""
+    if not job_id and request.method == "GET" and request.args.get("tpl"):   # Aufgaben-Vorlage (seit 1.61.0)
+        tf = plus.template_fields(request.args["tpl"])
+        if tf:
+            job.update(tf)
+            tpl_name = next((x["name"] for x in plus.templates_view() if x["id"] == request.args["tpl"]), "")
     if not job_id and request.method == "GET":   # aus dem Datei-Browser: "Als Quelle/Ziel verwenden"
         for k in ("source", "dest"):
             if request.args.get(k):
@@ -4948,7 +5403,12 @@ def edit_job(job_id=None):
                            enc_locked=bool(job_id and crypt_section(crypt_remote_name(job_id))), enc_remote=crypt_remote_name(job_id or ""),
                            enc_min=ENC_PW_MIN, all_tags=all_tags(jobs), max_par=max_parallel(settings),
                            tg_init=extra_targets(job, raw=True), tg_status=job.get("dest_status") or {},
-                           del_check=settings.get("save_delete_check", True) is not False)
+                           del_check=settings.get("save_delete_check", True) is not False,
+                           tpl_name=tpl_name, job_templates=plus.templates_view() if not job_id else [],
+                           end_opts=[(a, plus.after_label(a)) for a in plus.AFTER_ACTIONS] + ([(a, plus.after_label(a)) for a in plus.LOCAL_ACTIONS] if WINDOWS else []),
+                           heal=job.get("heal") if job_id else None, notify_dry_global=settings.get("notify_dry", True) is not False,
+                           rules_init=notify.clean_rules(job.get("notify_rules") or []), rule_text=notify.rule_text,
+                           cond_wait=job.get("cond_wait") if job_id else None)
 
 
 def parse_bw(raw):
@@ -5415,13 +5875,19 @@ def ffs_create(pairs, trigger="manual", schedule="", enabled=False):
     made, errs = [], []
     for p in pairs:
         data = ffsimport.job_fields(p, trigger, schedule, enabled)
+        origin = p.get("origin") or ""
+        if origin:   # rsync, Syncthing, Duplicati (seit 1.61.0): eigener Hinweis und ggf. eigener Zeitplan
+            data["note"] = i18n.t("Importiert aus {0}", origin) + ": " + (p.get("left") or p.get("source") or "") + " → " + \
+                (p.get("right") or p.get("dest") or "")
+            if p.get("schedule") and p.get("use_schedule"):
+                data.update(trigger="time", schedule=p["schedule"])
         try:
             res = api._save_job(None, data)
             made.append((res["id"], res["name"]))
         except api.ApiError as e:
             errs.append((p.get("name", ""), i18n.translate(e.msg)))
     if made:
-        audit_add("job", "aus FreeFileSync importiert", ", ".join(n for _, n in made), detail=f"{len(made)} Aufgabe(n)")
+        audit_add("job", "importiert", ", ".join(n for _, n in made), detail=f"{len(made)} Aufgabe(n)")
     return made, errs
 
 
@@ -5441,7 +5907,7 @@ def jobs_import():
             if f"use_{i}" not in f:
                 continue
             p = dict(p, name=f.get(f"name_{i}", p.get("name", "")).strip(), source=f.get(f"source_{i}", p.get("source", "")).strip(),
-                     dest=f.get(f"dest_{i}", p.get("dest", "")).strip())
+                     dest=f.get(f"dest_{i}", p.get("dest", "")).strip(), use_schedule=f"sched_{i}" in f)
             chosen.append(p)
         if not chosen:
             ctx["err"] = i18n.t("Bitte mindestens ein Ordnerpaar auswählen.")
@@ -5449,7 +5915,7 @@ def jobs_import():
             made, errs = ffs_create(chosen, ctx["trigger"], ctx["schedule"], ctx["enabled"])
             schedule_all()
             if not errs:
-                session["flash"] = i18n.t("{0} Aufgabe(n) aus FreeFileSync angelegt.", len(made))
+                session["flash"] = i18n.t("{0} Aufgabe(n) importiert.", len(made))
                 return redirect(url_for("index"))
             ctx["err"] = "; ".join(f"{n}: {e}" for n, e in errs)
             if made:
@@ -5457,13 +5923,25 @@ def jobs_import():
             ctx["res"] = {"pairs": [p for p in chosen if p["name"] in [n for n, _ in errs]], "warnings": [], "name": ""}
     elif request.method == "POST":
         up = request.files.get("file")
-        blob = up.read(ffsimport.MAX_BYTES + 1) if up and up.filename else f.get("xml", "").encode("utf-8")
+        blob = up.read(ffsimport.MAX_BYTES + 1) if up and up.filename else (f.get("xml") or f.get("text") or "").encode("utf-8")
+        fmt = f.get("fmt") if f.get("fmt") in ("auto", "ffs", "rsync", "syncthing", "duplicati") else "auto"
+        ctx["fmt"] = fmt
         if not blob:
             ctx["err"] = i18n.t("Bitte eine Datei auswählen.")
         else:
+            fname = up.filename if up and up.filename else ""
+            kind = importers.detect(blob, fname) if fmt == "auto" else fmt
+            info = {r: remote_exec.remote_info(r) for r in remotes}
             try:
-                ctx["res"] = ffsimport.parse(blob, up.filename if up and up.filename else "", remotes, ctx["mappings"])
-            except ffsimport.ImportError_ as e:
+                if kind == "rsync":
+                    ctx["res"] = importers.parse_rsync(blob.decode("utf-8", "replace"), info, ctx["mappings"])
+                elif kind == "syncthing":
+                    ctx["res"] = importers.parse_syncthing(blob, info, ctx["mappings"])
+                elif kind == "duplicati":
+                    ctx["res"] = importers.parse_duplicati(blob, info, ctx["mappings"])
+                else:
+                    ctx["res"] = ffsimport.parse(blob, fname, remotes, ctx["mappings"])
+            except (ffsimport.ImportError_, importers.ImportError_) as e:
                 ctx["err"] = i18n.t(str(e))
     if ctx["res"]:
         ctx["data"] = base64.b64encode(json.dumps(ctx["res"]["pairs"], ensure_ascii=False).encode("utf-8")).decode()
@@ -6387,7 +6865,7 @@ def settings_page():
                     s[key] = ""
             elif key in f:
                 s[key] = f.get(key, "").strip()
-        if s["when"] not in ("always", "fail", "never"):
+        if s["when"] not in ("always", "fail", "never", "rules"):
             s["when"] = "fail"
         hm = lambda v, d: v if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v or "") else d
         s["quiet_start"], s["quiet_end"] = hm(s.get("quiet_start"), "22:00"), hm(s.get("quiet_end"), "07:00")
@@ -6398,6 +6876,14 @@ def settings_page():
             s["quiet_days"] = [d for d in range(7) if f"quiet_day_{d}" in f]
             s["report_days"] = [d for d in range(7) if f"report_day_{d}" in f] or [0]
             s["report_channels"] = [c for c in REPORT_CHANNELS if f"report_ch_{c}" in f]
+            s["report_mode"] = "since" if f.get("report_mode") == "since" else "period"
+            s["report_parts"] = [x for x in REPORT_PARTS if f"report_part_{x}" in f]
+            s["notify_dry"] = "notify_dry" in f   # Testlaeufe melden (seit 1.61.0)
+            s["notify_rules"] = _rules_from_form(f, s.get("notify_rules") or [])
+            s["summary_enabled"] = "summary_enabled" in f
+            s["summary_from"], s["summary_to"] = hm(f.get("summary_from"), "22:00"), hm(f.get("summary_to"), "07:00")
+            s["summary_errors_now"] = "summary_errors_now" in f
+            s["summary_skip_empty"] = "summary_skip_empty" in f
         if s.get("apprise_mode") not in ("lib", "api"):
             s["apprise_mode"] = "lib"
         if "tpl_present" in f:
@@ -6516,6 +7002,7 @@ def save_mqtt_form(s, f):
             return "Freier Speicher: alle 10 bis 1440 Minuten."
         s.update(mqtt_cmd_jobs="mqtt_cmd_jobs" in f, mqtt_cmd_approve="mqtt_cmd_approve" in f,
                  mqtt_cmd_update="mqtt_cmd_update" in f, mqtt_cmd_system="mqtt_cmd_system" in f,
+                 mqtt_cmd_bell="mqtt_cmd_bell" in f, mqtt_bell_user=(f.get("mqtt_bell_user") or "").strip()[:64],
                  mqtt_space="mqtt_space" in f, mqtt_space_interval=str(int(sp)))
     if f.get("mqtt_password"):
         s["mqtt_password"] = f.get("mqtt_password")
@@ -7174,6 +7661,14 @@ def run_autobackup(by="Zeitplan", force=False, user=None):
         elif res["result"] == "fail":
             audit_add("system", "automatische Sicherung fehlgeschlagen", res["dir"], detail=res["error"], user=user or "System")
         print(f"Automatische Sicherung ({by}): {res['result']} {fname or res['error']}", flush=True)
+        try:
+            bk = {"ok": "backup_ok", "skip": "backup_skip"}.get(res["result"], "backup_fail")
+            L = i18n.default_lang
+            bell.add(bk, {"backup_ok": i18n.t("💾 Sicherung erstellt", lang=L), "backup_skip": i18n.t("💾 Sicherung: nichts geändert", lang=L)}
+                     .get(bk, i18n.t("❌ Sicherung fehlgeschlagen", lang=L)),
+                     (fname or "") + (" · " + res.get("error", "") if res.get("error") else ""), link="/settings/backup")
+        except Exception:  # noqa: BLE001
+            pass
         when = st.get("autobackup_notify") or "fail"
         send = (res["result"] == "fail" and when in ("fail", "always")) or (res["result"] == "ok" and when == "always") \
             or (res["result"] == "skip" and when == "always" and st.get("autobackup_notify_skip"))
@@ -9419,11 +9914,36 @@ def metrics():
 REPORT_CHANNELS = ("webhook", "smtp", "telegram", "apprise")
 
 
-def build_report(days=7, now=None):
+REPORT_PARTS = ("jobs", "errors", "checks", "space", "volume", "events")
+
+
+def report_parts(s=None):
+    s = s or load_settings()
+    p = s.get("report_parts")
+    return [x for x in p if x in REPORT_PARTS] if isinstance(p, list) else list(REPORT_PARTS)
+
+
+def report_start(s=None, now=None):
+    """Beginn des Berichtszeitraums: feste Anzahl Tage oder seit dem letzten Bericht (seit 1.61.0)."""
+    s = s or load_settings()
+    now = now or datetime.datetime.now()
+    days = _int(s.get("report_period"), 7, 1, 31)
+    if s.get("report_mode") == "since":
+        try:
+            last = datetime.datetime.strptime((s.get("report_last") or {}).get("at") or "", "%Y-%m-%d %H:%M:%S")
+            if last < now:
+                return max(last, now - datetime.timedelta(days=92))
+        except ValueError:
+            pass
+    return now - datetime.timedelta(days=days)
+
+
+def build_report(days=7, now=None, start=None, parts=None):
     L = i18n.default_lang
     t = lambda x, *a: i18n.t(x, *a, lang=L)
     now = now or datetime.datetime.now()
-    start = now - datetime.timedelta(days=days)
+    start = start or now - datetime.timedelta(days=days)
+    parts = REPORT_PARTS if parts is None else parts
     cut = start.strftime("%Y-%m-%d %H:%M:%S")
     tot = {"runs": 0, "ok": 0, "fail": 0, "bytes": 0, "duration": 0}
     lines, errs, hints, per_job = [], [], [], []
@@ -9458,24 +9978,38 @@ def build_report(days=7, now=None):
             if not msg and (bad.get("restore") or {}).get("result") in ("fail", "error"):
                 msg = restore_text(bad["restore"])
             errs.append("• " + f"{j['name']} ({bad['start'][8:10]}.{bad['start'][5:7]}. {bad['start'][11:16]})" + (f": {msg}" if msg else ""))
-        if j.get("delete_hold"):
+        if j.get("delete_hold") and "checks" in parts:
             hints.append("🛑 " + t("{0}: wartet auf Freigabe ({1} % würden gelöscht)", j["name"], int(j["delete_hold"].get("pct") or 0)))
-        v = [h["verify"] for h in hs if h.get("verify")]
+        v = [h["verify"] for h in hs if h.get("verify")] if "checks" in parts else []
         if v:
             good = sum(1 for x in v if x.get("result") == "ok")
             hints.append("🔎 " + t("{0}: {1} von {2} Prüfläufen 1:1 gleich", j["name"], good, len(v)))
-        rts = [h["restore"] for h in j.get("history", []) if h.get("start", "") >= cut and h.get("restore")]
+        rts = [h["restore"] for h in j.get("history", []) if h.get("start", "") >= cut and h.get("restore")] if "checks" in parts else []
         if rts:
             good = sum(1 for x in rts if x.get("result") == "ok")
             hints.append("♻ " + t("{0}: {1} von {2} Wiederherstellungs-Tests bestanden", j["name"], good, len(rts)))
         sp = j.get("dest_space") or {}
-        if sp.get("free") is not None and sp.get("total"):
+        if sp.get("free") is not None and sp.get("total") and "space" in parts:
             pct = sp["free"] * 100 / sp["total"]
             if pct < 10:
                 hints.append("💽 " + t("{0}: am Ziel nur noch {1} frei ({2} %)", j["name"], human_bytes(sp["free"]), int(pct)))
-    vol = monitor.volume_state()
+    vol = monitor.volume_state() if "volume" in parts else None
     if vol:
         hints.append("📶 " + t("Datenvolumen {0}: {1} von {2} ({3} %)", vol["month"], human_bytes(vol["used"]), human_bytes(vol["limit"]), int(vol["pct"])))
+    if "events" in parts:   # Ereignisse aus der Glocke: Anmeldefehler, Sperren, Updates, Sicherungen (seit 1.61.0)
+        cnt = {}
+        for r in bell.all_rows(since=cut):
+            if r["kind"] in ("login_fail", "account_lock", "ip_block", "update_available", "backup_fail", "selfheal", "cond_skip"):
+                cnt[r["kind"]] = cnt.get(r["kind"], 0) + 1
+        labels = {"login_fail": "Fehlgeschlagene Anmeldungen", "account_lock": "Gesperrte Konten", "ip_block": "Gesperrte IP-Adressen",
+                  "update_available": "Update-Hinweise", "backup_fail": "Fehlgeschlagene Sicherungen", "selfheal": "Selbstheilungen",
+                  "cond_skip": "Ausgelassene Starts (Startbedingung)"}
+        for k, n in cnt.items():
+            hints.append("🔔 " + t(labels[k]) + f": {n}")
+    if "jobs" not in parts:
+        lines = []
+    if "errors" not in parts:
+        errs = []
     period = f"{start:%d.%m.}–{now:%d.%m.%Y}"
     values = {"zeitraum": period, "laeufe": str(tot["runs"]), "ok_anzahl": str(tot["ok"]), "fehler_anzahl": str(tot["fail"]),
               "daten": human_bytes(tot["bytes"]), "dauer": notify._dur(tot["duration"]), "liste": "\n".join(lines),
@@ -9489,7 +10023,7 @@ def send_report(by="Zeitplan", channels=None):
     """Wochenbericht senden. Liefert {kanal: None | Fehlertext}."""
     s = load_settings()
     days = _int(s.get("report_period"), 7, 1, 31)
-    values, data = build_report(days)
+    values, data = build_report(days, start=report_start(s), parts=report_parts(s))
     eff = dict(s)
     want = channels if channels is not None else [c for c in (s.get("report_channels") or []) if c in REPORT_CHANNELS]
     if want:
@@ -9611,7 +10145,8 @@ def pwa_manifest():
                       {"src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
                       {"src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml"}],
             "shortcuts": [{"name": i18n.t("Aufgaben"), "url": "/"}, {"name": i18n.t("Dashboard"), "url": "/dashboard"},
-                          {"name": i18n.t("Statistik"), "url": "/stats"}]}
+                          {"name": i18n.t("Statistik"), "url": "/stats"}, {"name": i18n.t("Schnellansicht"), "url": "/quick"},
+                          {"name": i18n.t("Glocke"), "url": "/notifications"}]}
     return flask.Response(json.dumps(data, ensure_ascii=False), mimetype="application/manifest+json")
 
 
@@ -9687,6 +10222,20 @@ api.register(app, sys.modules[__name__])
 filemgr.register(app, sys.modules[__name__])
 sharelinks.register(app, sys.modules[__name__], filemgr)
 ical.core = sys.modules[__name__]
+# 1.61.0: Glocke, Live-Grafik, Zusatzfunktionen
+bell.core = liveview.core = engines.core = digest.core = insights.core = filetools.core = assist.core = sys.modules[__name__]
+filetools.fm = filemgr
+plus.init(sys.modules[__name__])
+notify.EVENT_HOOK = bell.from_event
+notify.SUMMARY_HOOK = digest.queue
+app.jinja_env.globals["REMOTE_MAINT"] = lambda n: plus.remote_maint().get(n)
+app.jinja_env.globals["ENGINES_AVAILABLE"] = engines.available
+app.jinja_env.globals["ENGINE_UNSUPPORTED"] = lambda: {k: engines.unsupported(k) for k in engines.ENGINES}
+bell.LISTENERS.append(lambda: mqttbridge.push())
+import routes161  # noqa: E402
+routes161.register(app, sys.modules[__name__])
+app.jinja_env.globals.update(FAVS=lambda: routes161.favorites() if g.get("user") else [], FAV_ROWS=routes161.fav_rows, BELL_UNREAD=lambda: bell.unread_count(g.user, g.access) if g.get("user") else 0)
+import apiplus  # noqa: E402,F401  (registriert die neuen API-/MCP-Tools vor apigui.register)
 apigui.register(app, sys.modules[__name__])
 
 

@@ -50,6 +50,13 @@ LABELS = {
     "apprise_mode": "Apprise-Art", "apprise_api_url": "Apprise-API-Server", "apprise_api_key": "Apprise-Key",
     "apprise_tag": "Apprise-Tag", "notify_apprise": "Apprise", "notify_apprise_tag": "Apprise-Tag",
     "webhook_url": "Webhook", "smtp_host": "SMTP-Server", "smtp_to": "E-Mail an", "when": "benachrichtigen bei",
+    "engine": "Programm", "rsync_inplace": "rsync: direkt in die Zieldatei", "rsync_compress": "rsync: komprimieren", "rsync_perms": "rsync: Rechte übernehmen",
+    "rsync_flags": "rsync-Optionen", "restic_pw": "Passwort des Repositorys", "restic_one_fs": "restic: nur ein Dateisystem", "restic_flags": "restic-Optionen",
+    "versions_gfs": "Aufbewahrung nach Staffel", "keep_daily": "Tägliche Stände", "keep_weekly": "Wöchentliche", "keep_monthly": "Monatliche", "keep_yearly": "Jährliche",
+    "selfheal_off": "Selbstheilung aus", "cond_reachable": "nur wenn erreichbar", "cond_net": "Nur in diesem Netz oder VPN", "cond_net_value": "Netz/VPN",
+    "cond_retry": "Neuer Versuch nach (Minuten)", "cond_max_wait": "Höchstens warten (Stunden)", "dest_lock_skip": "Sperre fürs selbe Ziel aus",
+    "end_action": "Abschluss-Aktion", "end_when": "Abschluss-Aktion wann", "end_host": "Ausführen auf", "end_cmd": "Befehl", "end_sudo": "mit sudo ausführen",
+    "notify_dry": "Bei Testläufen", "notify_rules": "Regeln",
 }
 TRIGGERS = {"time": "Uhrzeit", "after": "nach Aufgabe", "manual": "manuell", "live": "Live"}
 

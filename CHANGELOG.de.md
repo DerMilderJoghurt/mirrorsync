@@ -3,6 +3,49 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.61.0 – 2026-12-06
+**Großes Funktionspaket: Glocke, Live-Grafik, Einblicke, Benachrichtigungs-Regeln, rsync und restic**
+
+Aufgaben und Programme
+- **Art und Programm beim Anlegen**: Spiegeln, Zwei-Wege-Sync oder neu **Sicherung mit Versionen**. Darunter das
+  Programm: rclone, **rsync über SSH** (überträgt nur geänderte Teile, setzt abgebrochene Übertragungen fort; lokal und
+  SFTP) oder **restic** (verschlüsselte Snapshots, jedes Repository auf jedem Speicherort über rclone). „Automatisch“
+  wählt passend. Was ein Programm nicht kann, ist ausgegraut. Knopf **🔎 Ziel prüfen** testet SSH/rsync bzw. Repository
+  und Passwort. Live-Grafik, Log, Glocke, Prüflauf und Wiederherstellungs-Test funktionieren mit allen Programmen.
+- **🗄 Snapshots** bei restic: Liste mit Datum, durchsuchen, Dateien herunterladen, Snapshots/Ordner/Dateien
+  wiederherstellen. Aufbewahrung über `restic forget --prune`. Das Repository-Passwort wird verschleiert gespeichert
+  und nie über die API ausgegeben. Das Image bringt rsync, openssh-client, sshpass und restic mit (Windows: nur rclone).
+- **Aufbewahrung nach Staffel** (Tag/Woche/Monat/Jahr), **Selbstheilung** bei wiederholten Zeitüberschreitungen,
+  **Prioritäten** in der Warteschlange (⤒ ▲ ▼ ⤓), **Startbedingungen** (Ziel erreichbar, nur in bestimmtem Netz/VPN,
+  sonst später erneut versuchen), **Sperre** gegen gleichzeitige Läufe aufs selbe Ziel, **Pause im Akkubetrieb**,
+  **Abschluss-Aktionen** (Ziel schlafen legen/herunterfahren), **Wartungsfenster je Speicherort**,
+  **Aufgaben-Vorlagen**, **Dateifilter-Tester**, **Import** aus rsync-Befehlen/crontab, Syncthing und Duplicati.
+- **Gängige rclone-Zusatzoptionen zum Anhaken** mit Erklärung (z. B. `--timeout`, `--multi-thread-streams 0`).
+
+Anzeige
+- **Live-Grafik** wie in FreeFileSync: Daten- und Elemente-Verlauf mit Hochrechnung, Tempo, Restzeit, gerade
+  übertragene Dateien, Pause/Stopp und „Wenn fertig“.
+- **Log**: aktuelle Datei mit ▶, Zeilenzahl wählbar (10 bis 1000 oder alle), Filter „Nur gerade übertragene Dateien“.
+- Neue Seitenleiste **Einblicke**: Ereignis-Zeitleiste, Diagramm (Quellen, Aufgaben, Ketten, Gruppen, Ziele),
+  Speicherort-Gesundheit, Dateisuche, Ordner-Größen als Kachelgrafik, Bereinigen. Je Aufgabe **📉 Verlauf** mit
+  Verlaufskurven und Speicherplatz-Vorhersage. **Favoriten** oben im Dashboard, **mobile Schnellansicht** `/quick`.
+
+Benachrichtigungen
+- **🔔 Glocke** neben „Aufträge“: alle Meldungen (Läufe, Warnungen, Anmeldungen, Updates, Sicherungen …), je Benutzer
+  gelesen/gelöscht. In **Home Assistant** als Sensor „Ungelesene Meldungen“ plus Knopf „Alle gelesen“.
+- **Regeln Wenn/Dann/Wohin**, global und je Aufgabe (Aufgabe vor global): Ereignis, Lauf-Art, Zahlen (Fehler, gelöscht,
+  kopiert, GB, Dauer), Zeit/Wochentage, X Fehler in Folge, wieder ok nach Fehler, Aufgabe/Gruppe/Ziel; dann senden,
+  nicht senden oder in die Morgen-Zusammenfassung, höchstens alle X Minuten; Kanäle. Test „Hätte beim letzten Lauf
+  ausgelöst?“. Dazu global und je Aufgabe: Benachrichtigung bei Testläufen ja/nein.
+- **Morgen-Zusammenfassung** der Nachtläufe, Bericht „alles seit dem letzten Bericht“ mit wählbarem Inhalt.
+
+Dateien und Steuerung
+- **Dateisuche** über einen Index aller Speicherorte, **Vorschau** (Bild, PDF, Text), **Hochlade-Links** ohne
+  Anmeldung, **Bereinigungs-Assistent** (leere Ordner, .partial, Temp-Dateien, alte Logs; löscht erst nach Auswahl).
+- **Sprachsteuerung mit Home Assistant Assist** (fertige Sätze und Aktionen zum Herunterladen).
+- Alles mit Rechten (bestehende Rechte wie `jobs.preview`, `jobs.restore`, `jobs.scripts`, `files.delete` decken die
+  neuen Funktionen ab), API/MCP (über 40 neue Tools, löschende als destruktiv markiert), Hilfe und allen 5 Sprachen.
+
 ## 1.60.8 – 2026-12-05
 **Sicherheits-Update für das Docker-Image** (Meldungen aus GitHub → Security → Code scanning)
 - Das Image bringt beim Bauen jetzt alle Alpine-Pakete auf den neuesten Stand (`apk upgrade`). Der stündliche

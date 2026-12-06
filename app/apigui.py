@@ -401,7 +401,20 @@ def _notify_view():
     for k, d in core.notify.LIST_DEFAULTS.items():
         out[k] = s.get(k, d)
     out["quiet_active"] = core.notify.quiet_now(s)
+    out.update(_notify161(s))
     return out
+
+
+NOTIFY161 = ("notify_dry", "notify_rules", "summary_enabled", "summary_from", "summary_to", "summary_errors_now", "summary_skip_empty",
+             "report_mode", "report_parts")
+
+
+def _notify161(s):
+    dc = core.digest.cfg(s)
+    return {"notify_dry": s.get("notify_dry", True) is not False, "notify_rules": core.notify.clean_rules(s.get("notify_rules") or []),
+            "summary_enabled": bool(dc["summary_enabled"]), "summary_from": dc["summary_from"], "summary_to": dc["summary_to"],
+            "summary_errors_now": bool(dc["summary_errors_now"]), "summary_skip_empty": bool(dc["summary_skip_empty"]),
+            "report_mode": "since" if s.get("report_mode") == "since" else "period", "report_parts": core.report_parts(s)}
 
 
 @action("get_notifications", "GET", "/settings/notifications", "notify.view", "Benachrichtigungen",
@@ -416,12 +429,17 @@ def a_get_notify(a):
         "apprise_urls, apprise_api_key) nur setzen; leerer Text löscht sie. Ruhezeiten: quiet_enabled, quiet_start/quiet_end (HH:MM), "
         "quiet_mode (errors = nur Fehler melden, none = gar nichts), quiet_days (Wochentage 0=Mo…6=So, leer = jeden Tag). "
         "Wochenbericht: report_enabled, report_time (HH:MM), report_days (0=Mo…6=So), report_period (Tage), "
-        "report_channels (webhook, smtp, telegram, apprise).", {"fields": {"type": "object"}}, ["fields"])
+        "report_channels (webhook, smtp, telegram, apprise), report_mode (period = feste Tage, since = alles seit dem letzten Bericht), "
+        "report_parts (Inhalt: jobs, errors, checks, space, volume, events). when=rules: nur wenn eine Regel aus notify_rules passt "
+        "(Liste {status any|ok|fail|stopped, dry any|no|yes, min_copied, min_deleted, min_errors, min_minutes, from, to, days}). "
+        "notify_dry: auch bei Testläufen benachrichtigen. Morgen-Zusammenfassung: summary_enabled, summary_from/summary_to (HH:MM, "
+        "Nacht), summary_errors_now (Fehler sofort melden), summary_skip_empty (ohne Nachtläufe nichts senden).",
+        {"fields": {"type": "object"}}, ["fields"])
 def a_update_notify(a):
     ch = a.get("fields") or {}
     if not isinstance(ch, dict):
         raise ApiError(400, _t("JSON-Objekt erwartet."))
-    _check_keys(ch, list(core.notify.DEFAULTS) + list(core.notify.LIST_DEFAULTS))
+    _check_keys(ch, list(core.notify.DEFAULTS) + list(core.notify.LIST_DEFAULTS) + list(NOTIFY161))
     return {"ok": True, "message": _save_notify(ch), "settings": _notify_view()}
 
 
@@ -447,6 +465,22 @@ def _save_notify(ch, test=None):
         pre = {"quiet_days": "quiet_day_", "report_days": "report_day_", "report_channels": "report_ch_"}[k]
         for x in v:
             form[f"{pre}{x}"] = True
+    cur = _notify161(s)
+    for k in NOTIFY161:
+        v = ch.get(k, cur[k])
+        if k == "notify_rules":
+            if not isinstance(v, list):
+                raise ApiError(400, core.i18n.t("{0}: Liste erwartet.", k))
+            form["notify_rules_json"] = json.dumps(v)
+        elif k == "report_parts":
+            if not isinstance(v, (list, tuple)):
+                raise ApiError(400, core.i18n.t("{0}: Liste erwartet.", k))
+            for x in v:
+                form[f"report_part_{x}"] = True
+        elif isinstance(cur[k], bool):
+            form[k] = _bool(v)
+        else:
+            form[k] = "" if v is None else str(v)
     form["ext_present"] = "1"
     if test:
         form["test"] = test
@@ -2471,9 +2505,9 @@ def a_get_calendar(a):
 
 MQTT_KEYS = ("mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_tls", "mqtt_tls_insecure", "mqtt_user", "mqtt_topic",
              "mqtt_discovery", "mqtt_discovery_prefix", "mqtt_interval", "mqtt_commands", "mqtt_cmd_jobs", "mqtt_cmd_approve",
-             "mqtt_cmd_update", "mqtt_cmd_system", "mqtt_space", "mqtt_space_interval")
+             "mqtt_cmd_update", "mqtt_cmd_system", "mqtt_cmd_bell", "mqtt_bell_user", "mqtt_space", "mqtt_space_interval")
 MQTT_BOOLS = ("mqtt_enabled", "mqtt_tls", "mqtt_tls_insecure", "mqtt_discovery", "mqtt_commands", "mqtt_cmd_jobs", "mqtt_cmd_approve",
-              "mqtt_cmd_update", "mqtt_cmd_system", "mqtt_space")
+              "mqtt_cmd_update", "mqtt_cmd_system", "mqtt_cmd_bell", "mqtt_space")
 
 
 def _mqtt_view(s=None):
@@ -2488,7 +2522,7 @@ def _mqtt_view(s=None):
         "<topic>/update/state, <topic>/job/<id>/state, <topic>/group/<id>/state, <topic>/env/<id>/state. Befehle (nur mit commands "
         "und erlaubtem Bereich): <topic>/job/<id>/set (run, dry, verify, restore, retry, stop, pause, resume, approve, dismiss), "
         "<topic>/job/<id>/pause/set (ON, OFF), <topic>/group/<id>/set (run, dry, stop), <topic>/update/set (check, install, smart), "
-        "<topic>/system/set (restart, backup), <topic>/maintenance/set und <topic>/bandwidth/set (ON, OFF).", ro=True)
+        "<topic>/system/set (restart, backup), <topic>/bell/set (read_all; Zähler in <topic>/bell/state), <topic>/maintenance/set und <topic>/bandwidth/set (ON, OFF).", ro=True)
 def a_get_mqtt(a):
     need("system.settings")
     return _mqtt_view()
@@ -2499,11 +2533,11 @@ def a_get_mqtt(a):
         "setzen; leerer Text löscht es), topic, discovery (Home Assistant MQTT-Discovery), discovery_prefix, interval "
         "(Sekunden zwischen Fortschritts-Meldungen), commands (Befehle über MQTT erlauben) und die Befehlsbereiche cmd_jobs "
         "(Aufgaben und Gruppen steuern), cmd_approve (Löschwarnungen), cmd_update (Updates suchen/installieren), cmd_system "
-        "(Neustart, Sicherung, Wartungsmodus, Bandbreiten-Limit); space (freien Speicher am Ziel melden), space_interval (Minuten, 10 bis 1440).",
+        "(Neustart, Sicherung, Wartungsmodus, Bandbreiten-Limit), cmd_bell (Glocke: alle gelesen), bell_user (Benutzer, dessen Glocke Home Assistant zeigt; leer = erster Administrator); space (freien Speicher am Ziel melden), space_interval (Minuten, 10 bis 1440).",
         {"enabled": S(BOOL), "host": S(STR), "port": S(INT), "tls": S(BOOL), "tls_insecure": S(BOOL), "user": S(STR),
          "password": S(STR), "topic": S(STR), "discovery": S(BOOL), "discovery_prefix": S(STR), "interval": S(INT), "commands": S(BOOL),
-         "cmd_jobs": S(BOOL), "cmd_approve": S(BOOL), "cmd_update": S(BOOL), "cmd_system": S(BOOL), "space": S(BOOL),
-         "space_interval": S(INT)})
+         "cmd_jobs": S(BOOL), "cmd_approve": S(BOOL), "cmd_update": S(BOOL), "cmd_system": S(BOOL), "cmd_bell": S(BOOL), "bell_user": S(STR),
+         "space": S(BOOL), "space_interval": S(INT)})
 def a_update_mqtt(a):
     need("system.settings")
     keys = [k.replace("mqtt_", "", 1) for k in MQTT_KEYS] + ["password"]

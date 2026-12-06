@@ -258,8 +258,8 @@ def _job(jid):
     return j
 
 
-SECRET_JOB = ("notify_telegram_token", "notify_apprise_urls", "notify_webhook_url")
-ENC_WRITE_ONLY = ("encrypt_password", "encrypt_password_confirm", "encrypt_password2", "encrypt_ack")
+SECRET_JOB = ("notify_telegram_token", "notify_apprise_urls", "notify_webhook_url", "restic_pw")
+ENC_WRITE_ONLY = ("encrypt_password", "encrypt_password_confirm", "encrypt_password2", "encrypt_ack", "restic_pw")
 
 
 def _next_start(jid):
@@ -288,6 +288,8 @@ def public_job(jid, j, history=False):
     out.update(compare=core.compare_of(j), compare_window=core.compare_window(j), speed=core.speed_of(j),
                checksum=core.compare_of(j) == "checksum")
     out["direction"] = "bisync" if core.is_bisync(j) else "mirror"
+    out.update(engine=core.engines.engine_raw(j), engine_effective=core.engines.engine_of(j), kind=core.engines.kind_of(j),
+               has_restic_pw=bool(j.get("restic_pw")))
     if core.is_bisync(j):
         out.update(bisync_conflict=j.get("bisync_conflict") or "newer", bisync_max_delete=str(core.bisync_max_delete(j)),
                    bisync_ready=bool(j.get("bisync_ready")), bisync_need_resync=bool(j.get("bisync_need_resync")))
@@ -304,7 +306,9 @@ def public_job(jid, j, history=False):
 
 BOOL_FIELDS = ("enabled", "dry_run", "versioning", "checksum", "delete_excluded", "no_delete", "include_source_dir", "paused",
                "notify_webhook", "notify_smtp", "notify_telegram", "notify_apprise", "nosync", "snapshot_sudo", "wol_sleep",
-               "encrypt", "encrypt_dirnames", "encrypt_ack", "restore_folder_all", "dests_parallel")
+               "encrypt", "encrypt_dirnames", "encrypt_ack", "restore_folder_all", "dests_parallel",
+               "versions_gfs", "selfheal_off", "cond_reachable", "dest_lock_skip", "end_sudo",
+               "rsync_inplace", "rsync_compress", "rsync_perms", "rsync_checked", "restic_one_fs")
 TEXT_FIELDS = ("name", "source", "dest", "schedule", "max_delete", "extra_flags", "excludes", "selection", "trigger",
                "after_job", "after_when", "paused_until", "pause_chain", "live_interval", "live_full", "live_mode", "direction", "bisync_conflict", "bisync_max_delete", "bw_mode", "versions_keep", "versions_days",
                "notify_mode", "notify_when", "notify_webhook_url", "notify_smtp_to", "notify_telegram_chat_id",
@@ -316,8 +320,11 @@ TEXT_FIELDS = ("name", "source", "dest", "schedule", "max_delete", "extra_flags"
                "encrypt_names", "encrypt_password", "encrypt_password_confirm", "encrypt_password2",
                "track_renames", "min_size", "max_size", "extra_dests", "tags", "priority", "note",
                "restore_every", "restore_time", "restore_weekday", "restore_monthday", "restore_month", "restore_scope", "restore_path",
-               "restore_notify", "usage_track")
-SCRIPT_TEXT = ("script_pre", "script_post", "snapshot_cmd")
+               "restore_notify", "usage_track",
+               "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly", "cond_net", "cond_net_value", "cond_retry", "cond_max_wait",
+               "end_action", "end_when", "end_host", "end_cmd", "notify_dry",
+               "engine", "rsync_flags", "restic_flags", "restic_pw")
+SCRIPT_TEXT = ("script_pre", "script_post", "snapshot_cmd", "end_cmd")
 
 
 class Fields(dict):
@@ -339,6 +346,10 @@ def _fields(base, data):
             src[k] = v
         elif k == "msg_tpl_on":
             src[k] = v
+        elif k == "notify_rules":
+            if not isinstance(v, list):
+                raise ApiError(400, core.i18n.t("notify_rules muss eine Liste von Regeln sein."))
+            src["_rules"] = v
         elif k == "extra_targets":
             if not isinstance(v, list) or any(not isinstance(x, dict) for x in v):
                 raise ApiError(400, core.i18n.t("extra_targets muss eine Liste von Objekten {dest, on, incdir, excludes, name} sein."))
@@ -354,7 +365,7 @@ def _fields(base, data):
         elif k not in ("id", "history", "running", "next_run", "next_start", "next_start_kind", "effective_dest", "is_paused", "owner",
                        "bisync_ready", "bisync_need_resync", "delete_hold", "retry_pending", "last_verify", "last_restore", "dest_space", "nosync_dirs",
                        "encrypt_remote", "encrypted", "dest_status", "extra_dests_list", "queued", "targets", "restore_schedule",
-                       "live_mode", "nosync_dirs"):
+                       "live_mode", "nosync_dirs", "engine_effective", "kind", "has_restic_pw"):
             raise ApiError(400, f"Unbekanntes Feld: {k}")
     for k, allowed in (("compare", core.COMPARE_MODES), ("speed", core.SPEEDS)):
         if k in data and data[k] not in allowed:
@@ -392,6 +403,9 @@ def _fields(base, data):
         days = core.timewin.ALL_DAYS if days in (None, "", "all") else days
         for d in (days if isinstance(days, list) else str(days).split(",")):
             f[f"window_day_{str(d).strip()}"] = "on"
+    if "_rules" in src:
+        f["notify_rules_json"] = json.dumps(src["_rules"])
+        f.setdefault("notify_mode", "custom")
     if "_vis" in src:
         f["vis_mode"] = "all" if src["_vis"] == "all" else "some"
         if src["_vis"] != "all":
@@ -655,7 +669,15 @@ JOB_FIELDS = {"type": "object", "description": "Felder der Aufgabe, z. B. name, 
               "note (Notiz), extra_targets (Liste weiterer Ziele [{dest, on, incdir, excludes, name, id}]), dests_parallel (weitere Ziele "
               "gleichzeitig statt nacheinander), restore_test (off|always|weekly|monthly|schedule), restore_every (daily|weekly|monthly|"
               "quarterly|halfyearly|yearly), restore_time, restore_weekday, restore_monthday, restore_month, restore_scope (random|folder), "
-              "restore_path, restore_folder_all, restore_notify (job|never|fail|warn|always), usage_track (off|run|daily|weekly) "
+              "restore_path, restore_folder_all, restore_notify (job|never|fail|warn|always), usage_track (off|run|daily|weekly), "
+              "engine (auto|rclone|rsync|restic: Programm; restic = Sicherung mit Versionen, Quelle lokal, Ziel = Repository), "
+              "direction auch backup (= Sicherung mit Versionen, setzt engine restic), rsync_inplace, rsync_compress, rsync_perms, "
+              "rsync_flags, restic_pw (nur schreiben, mindestens 8 Zeichen), restic_one_fs, restic_flags, "
+              "versions_gfs (Papierkorb nach Staffel) mit keep_daily/keep_weekly/keep_monthly/keep_yearly, selfheal_off (Selbstheilung aus), "
+              "cond_reachable (nur starten, wenn das Ziel erreichbar ist), cond_net (off|host|iface|subnet|ssid) mit cond_net_value, "
+              "cond_retry (Minuten), cond_max_wait (Stunden), dest_lock_skip (Sperre fürs selbe Ziel aus), end_action "
+              "(none|sleep|hibernate|shutdown|command|local_sleep|local_shutdown) mit end_when (always|ok|woken), end_host, end_cmd, end_sudo, "
+              "notify_when (always|fail|rules), notify_dry (global|yes|no), notify_rules (Liste von Regeln) "
               "(vollständig in der OpenAPI-Beschreibung)", "additionalProperties": True}
 TOOLS = [
     ("status", "Überblick: Version, laufende, fehlgeschlagene und pausierte Aufgaben, Rechte des Keys.", None,
@@ -841,7 +863,11 @@ def openapi():
                 "after_when": {"type": "string", "enum": ["ok", "always"]},
                 "live_interval": {"type": "integer"},
                 "live_full": {"type": "string", "description": "Nur bei live_mode=fast: Cron (0 3 * * *) oder Intervall (@every 6h, @every 90m)"},
-                "direction": {"type": "string", "enum": ["mirror", "bisync"], "description": "mirror: Einweg Quelle → Ziel (Standard); bisync: Zwei-Wege-Sync zwischen Seite A (source) und Seite B (dest), braucht Recht jobs.twoway"},
+                "direction": {"type": "string", "enum": ["mirror", "bisync", "backup"], "description": "mirror: Einweg Quelle → Ziel (Standard); bisync: Zwei-Wege-Sync zwischen Seite A (source) und Seite B (dest), braucht Recht jobs.twoway; backup: Sicherung mit Versionen (restic)"},
+                "engine": {"type": "string", "enum": ["auto", "rclone", "rsync", "restic"], "description": "Programm: auto (rsync wenn möglich), rclone, rsync über SSH, restic (Snapshots)"},
+                "restic_pw": {"type": "string", "description": "Passwort des restic-Repositorys (nur schreiben)"},
+                "rsync_flags": {"type": "string"}, "restic_flags": {"type": "string"},
+                "rsync_inplace": {"type": "boolean"}, "rsync_compress": {"type": "boolean"}, "rsync_perms": {"type": "boolean"}, "restic_one_fs": {"type": "boolean"},
                 "bisync_conflict": {"type": "string", "enum": ["newer", "path1", "path2", "none"], "description": "Zwei-Wege: bei Änderung auf beiden Seiten gewinnt newer = die neuere, path1 = Seite A, path2 = Seite B, none = beide behalten. Die unterlegene Fassung bleibt umbenannt erhalten (.konflikt1)"},
                 "bisync_max_delete": {"type": "string", "description": "Zwei-Wege: Abbruch, wenn mehr als so viel Prozent der Dateien einer Seite gelöscht würden (1–100, Standard 50)"},
                 "live_mode": {"type": "string", "enum": ["mirror", "fast"], "description": "mirror: jede Live-Runde wie Spiegeln inkl. Löschen (Standard); fast: nur neue/geänderte Dateien"},
@@ -858,7 +884,27 @@ def openapi():
                 "no_delete": {"type": "boolean", "description": "Spiegeln: im Ziel nichts löschen, nur Neues und Geändertes kopieren (rclone copy statt sync)"},
                 "max_delete": {"type": "string", "example": "500"},
                 "paused": {"type": "boolean"}, "notify_mode": {"type": "string", "enum": ["global", "custom", "off"]},
-                "notify_when": {"type": "string", "enum": ["fail", "always"]},
+                "notify_when": {"type": "string", "enum": ["fail", "always", "rules"], "description": "rules: nur wenn eine Regel aus notify_rules passt"},
+                "notify_dry": {"type": "string", "enum": ["global", "yes", "no"], "description": "Benachrichtigung auch bei Testläufen (global = wie in den Einstellungen)"},
+                "notify_rules": {"type": "array", "items": {"type": "object", "properties": {
+                    "status": {"type": "string", "enum": ["any", "ok", "fail", "stopped"]}, "dry": {"type": "string", "enum": ["any", "no", "yes"]},
+                    "min_copied": {"type": "integer"}, "min_deleted": {"type": "integer"}, "min_errors": {"type": "integer"},
+                    "min_minutes": {"type": "integer"}, "from": {"type": "string", "example": "22:00"}, "to": {"type": "string", "example": "07:00"},
+                    "days": {"type": "array", "items": {"type": "integer"}, "description": "0 = Montag … 6 = Sonntag, leer = alle"}}},
+                    "description": "Regeln, wann eine Benachrichtigung gesendet wird (mit notify_mode=custom und notify_when=rules)"},
+                "versions_gfs": {"type": "boolean", "description": "Papierkorb nach Staffel aufbewahren (täglich/wöchentlich/monatlich/jährlich)"},
+                "keep_daily": {"type": "string"}, "keep_weekly": {"type": "string"}, "keep_monthly": {"type": "string"}, "keep_yearly": {"type": "string"},
+                "selfheal_off": {"type": "boolean", "description": "Selbstheilung bei wiederholten Zeitüberschreitungen ausschalten"},
+                "cond_reachable": {"type": "boolean", "description": "nur starten, wenn Quelle und Ziel erreichbar sind; sonst später erneut versuchen"},
+                "cond_net": {"type": "string", "enum": ["off", "host", "iface", "subnet", "ssid"], "description": "nur in einem bestimmten Netz/VPN starten"},
+                "cond_net_value": {"type": "string", "description": "Host:Port, Netzwerkschnittstelle (z. B. wg0), Subnetz (192.168.1.0/24) oder WLAN-Name"},
+                "cond_retry": {"type": "string", "description": "Minuten bis zum nächsten Versuch (5–720, Standard 15)"},
+                "cond_max_wait": {"type": "string", "description": "höchstens so viele Stunden warten (1–168, Standard 12)"},
+                "dest_lock_skip": {"type": "boolean", "description": "darf gleichzeitig mit anderen Aufgaben auf dasselbe Ziel laufen"},
+                "end_action": {"type": "string", "enum": ["none", "sleep", "hibernate", "shutdown", "command", "local_sleep", "local_shutdown"],
+                               "description": "Abschluss-Aktion nach dem Lauf (Ziel per SSH schlafen legen/herunterfahren; local_* nur Windows)"},
+                "end_when": {"type": "string", "enum": ["always", "ok", "woken"]}, "end_host": {"type": "string"}, "end_cmd": {"type": "string"},
+                "end_sudo": {"type": "boolean"},
                 "notify_webhook": {"type": "boolean"}, "notify_webhook_url": {"type": "string"},
                 "notify_smtp": {"type": "boolean"}, "notify_smtp_to": {"type": "string"},
                 "notify_telegram": {"type": "boolean"}, "notify_telegram_chat_id": {"type": "string"},

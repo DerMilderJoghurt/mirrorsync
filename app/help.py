@@ -749,6 +749,105 @@ SECTIONS = [
          "`mirrorsync/job/<ID>/set` mit `run` oder `mirrorsync/update/set` mit `install`:",
          "mqtt:\n  sensor:\n    - name: \"MirrorSync Fotos\"\n      state_topic: \"mirrorsync/job/<ID>/state\"\n"
          "      value_template: \"{{ value_json.status }}\"\n      json_attributes_topic: \"mirrorsync/job/<ID>/state\""),
+    ]),    ("engines", "🧭", "Aufgabe: Art und Programm (rclone, rsync, restic)", "/job/new", [
+        ("Drei Arten von Aufgaben",
+         "**Spiegeln** gleicht ein Ziel an die Quelle an, **Zwei-Wege-Sync** gleicht zwei Seiten gegenseitig ab und **Sicherung mit "
+         "Versionen** legt bei jedem Lauf einen Snapshot an, aus dem sich jeder Stand einzeln wiederherstellen lässt. Die Art wählst du "
+         "ganz oben in der Aufgabe, darunter das **Programm**."),
+        ("Programm wählen",
+         "**rclone** kann alle Speicherorte und Clouds. **rsync über SSH** überträgt bei geänderten Dateien nur die geänderten Teile und "
+         "setzt abgebrochene Übertragungen fort; es geht mit lokalen Ordnern und SFTP-Speicherorten. **Automatisch** nimmt rsync, wenn "
+         "beide Seiten lokal oder SFTP sind und „Ziel prüfen“ rsync auf dem Server gefunden hat, sonst rclone. **restic** ist das "
+         "Programm für Sicherungen mit Versionen. Zwei-Wege-Sync geht nur mit rclone. Was ein Programm nicht kann, ist im Formular "
+         "ausgegraut."),
+        ("Ziel prüfen",
+         "Der Knopf **🔎 Ziel prüfen** testet, ob das gewählte Programm die Aufgabe ausführen kann: bei rsync die SSH-Anmeldung und ob "
+         "rsync auf dem Server installiert ist, bei restic ob das Repository da ist und das Passwort stimmt (sonst wird es beim ersten "
+         "Lauf angelegt), bei rclone ob Quelle und Ziel erreichbar sind. Recht `jobs.preview`."),
+        ("rsync: Voraussetzungen",
+         "Auf dem SFTP-Server muss rsync installiert sein (z. B. `apt install rsync`). Lokal ↔ SFTP läuft rsync in MirrorSync. Von SFTP zu "
+         "SFTP läuft rsync auf der Quelle und meldet sich mit dem per SSH-Agent weitergereichten Schlüssel am Ziel an; das Ziel braucht dafür "
+         "einen SSH-Schlüssel. Anmeldung per Passwort geht über sshpass. Teildateien liegen bis zum Ende in `.rsync-partial`. Optionen: "
+         "`--inplace`, Komprimieren, Rechte übernehmen und eigene rsync-Optionen. In der Windows-Version gibt es rsync nicht."),
+        ("restic: Sicherung mit Versionen",
+         "Die Quelle ist ein lokaler Ordner (im Docker eingebunden, z. B. `/data`), das Ziel ist das Repository auf einem beliebigen "
+         "Speicherort, z. B. `NAS:sicherung/fotos` (restic nutzt dafür rclone). Das Passwort des Repositorys wird verschleiert gespeichert "
+         "und nie über die API ausgegeben; ohne Passwort sind die Daten verloren. Wie viele Snapshots bleiben, stellst du unter Prüfen & "
+         "schützen ein (Versionen behalten, höchstens so alt oder Aufbewahrung nach Staffel); nach jedem Lauf räumt `restic forget --prune` "
+         "auf. Prüflauf = `restic check` mit Stichprobe, Wiederherstellungs-Test holt Dateien aus dem letzten Snapshot und vergleicht sie."),
+        ("Snapshots ansehen und wiederherstellen",
+         "In der Aufgabe bzw. im Log **🗄 Snapshots**: Liste mit Datum, Durchsuchen, einzelne Dateien herunterladen und ganze Snapshots, "
+         "Ordner oder Dateien in einen lokalen Ordner zurückholen. Die Glocke meldet das Ende. Recht `jobs.restore`."),
+        ("Gängige rclone-Optionen zum Anhaken",
+         "Unter Verhalten → Zusätzliche rclone-Optionen öffnet **☑ Gängige Zusatz-Optionen** eine Liste mit Erklärung, z. B. "
+         "`--timeout`, `--multi-thread-streams 0`, `--transfers`, `--size-only` oder `--log-level DEBUG`. Ein Haken trägt die Option ins "
+         "Feld ein, ohne Haken wird sie entfernt. Recht `jobs.advanced`."),
+    ]),
+    ("v161", "🔔", "Glocke, Live-Grafik und Einblicke", "/insights", [
+        ("Glocke",
+         "Die **Glocke** oben neben „Aufträge“ zeigt alles, worüber MirrorSync benachrichtigen kann: Läufe, Löschwarnungen, wenig "
+         "Speicher, fehlgeschlagene Anmeldungen, Updates, Sicherungen und mehr. Einzeln oder alle als gelesen markieren oder löschen; "
+         "das gilt nur für dich. Alle Meldungen unter `/notifications`, Aufbewahrung unter Einstellungen → Abläufe und Glocke."),
+        ("Glocke in Home Assistant",
+         "Mit MQTT bekommt Home Assistant den Sensor „Ungelesene Meldungen“ und den Knopf „Alle Meldungen gelesen“. Für welchen Benutzer "
+         "gezählt wird und ob der Knopf erlaubt ist, stellst du unter Einstellungen → MQTT ein."),
+        ("Live-Grafik",
+         "📈 bei einer laufenden Aufgabe zeigt wie in FreeFileSync zwei Verläufe (Daten und Elemente) mit Hochrechnung, Tempo, "
+         "verarbeitet und verbleibend, Zeit und Restzeit, die gerade übertragenen Dateien sowie **Pause**, **Stopp** und **Wenn fertig** "
+         "(z. B. NAS schlafen legen). Funktioniert mit rclone, rsync und restic. Rechte `jobs.logs` und `jobs.run`."),
+        ("Log: aktuelle Datei und Zeilenzahl",
+         "Im Log stehen die gerade übertragenen Dateien mit ▶ und Fortschritt. Oben wählst du, wie viele Zeilen gezeigt werden (10 bis "
+         "1000 oder alle), und mit dem Filter „Nur gerade übertragene Dateien“."),
+        ("Favoriten und Schnellansicht",
+         "Der Stern ☆ in der Aufgabenliste heftet eine Aufgabe oben ins Dashboard. Die **Schnellansicht** `/quick` zeigt fürs Handy Status, "
+         "Glocke und Favoriten mit Start-Knopf."),
+        ("Einblicke",
+         "In der Seitenleiste unter **Einblicke**: Ereignis-Zeitleiste (Läufe, Anmeldungen, Änderungen, Updates; filterbar), Diagramm "
+         "(Quellen, Aufgaben, Ketten, Gruppen, Ziele), Speicherort-Gesundheit (Antwortzeit, Erreichbarkeit, Abbrüche), Dateisuche, "
+         "Ordner-Größen als Kachelgrafik und Bereinigen. Je Aufgabe unter **📉 Verlauf**: Verlaufskurven und Speicherplatz-Vorhersage."),
+        ("Dateisuche, Vorschau und Bereinigen",
+         "Die **Dateisuche** sucht in einem Index über alle gewählten Speicherorte (täglicher Neuaufbau einstellbar, Recht `files.view`, "
+         "Einstellungen `system.settings`). Im Datei-Browser zeigt **👁 Vorschau** Bilder, PDF und Textdateien. Der **Bereinigungs-"
+         "Assistent** findet leere Ordner, abgebrochene Übertragungen und Temp-Dateien und löscht erst nach deiner Auswahl (Recht `files.delete`)."),
+        ("Hochlade-Links",
+         "Im Datei-Browser bei einem Ordner **📥 Hochlade-Link**: Wer den Link hat, kann Dateien hochladen, ohne sich anzumelden; den "
+         "Ordnerinhalt sieht er nicht, nichts wird überschrieben. Gültigkeit, Anzahl, Größe und Passwort einstellbar. Rechte `files.share` "
+         "und `files.edit`."),
+    ]),
+    ("v161jobs", "⏱", "Abläufe: Warteschlange, Bedingungen, Vorlagen", "/settings/automation", [
+        ("Prioritäten und Sperre",
+         "Wartende Aufgaben lassen sich in der Warteschlange mit ⤒ ▲ ▼ ⤓ verschieben und mit Priorität versehen. Die **Sperre** verhindert, "
+         "dass zwei Aufgaben gleichzeitig auf dasselbe Ziel schreiben; die zweite wartet."),
+        ("Startbedingungen",
+         "Unter „Startbedingungen und Selbstheilung“: nur starten, wenn das Ziel erreichbar ist, oder nur in einem bestimmten Netz bzw. "
+         "VPN. Sonst wartet die Aufgabe und versucht es später erneut (Abstand und Höchstdauer einstellbar). „Jetzt trotzdem starten“ "
+         "und „Warten abbrechen“ stehen in der Übersicht."),
+        ("Selbstheilung",
+         "Bricht eine Aufgabe mehrmals hintereinander mit Netzwerkfehlern ab (z. B. SMB-Timeouts zur NAS), erhöht MirrorSync Zeitlimits "
+         "und lädt große Dateien einzeln hoch; im Log steht, was angepasst wurde. Zurücksetzen in der Aufgabe, abschalten je Aufgabe."),
+        ("Akkubetrieb und Wartungsfenster",
+         "Unter Abläufe und Glocke: neue Läufe im Akkubetrieb warten lassen oder laufende anhalten. Am Speicherort lassen sich "
+         "**Wartungsfenster** eintragen, in denen keine Aufgabe mit diesem Speicherort startet (warten oder auslassen)."),
+        ("Abschluss-Aktion",
+         "Nach dem Lauf z. B. die NAS schlafen legen oder herunterfahren (per SSH-Befehl), auch nur bei Erfolg. Recht `jobs.scripts`."),
+        ("Aufbewahrung nach Staffel",
+         "Unter Papierkorb/Versionierung bzw. bei restic: je Tag, Woche, Monat und Jahr den neuesten Stand behalten, z. B. 7/4/12/0."),
+        ("Vorlagen, Filter-Tester und Import",
+         "**📋 Als Vorlage** speichert die Einstellungen einer Aufgabe ohne Quelle, Ziel und Passwörter; neue Aufgaben beginnen dann "
+         "„Mit einer Vorlage“. **🧪 Dateifilter testen** zeigt, welche Pfade die Ausschlüsse mitnehmen. Import aus FreeFileSync, rsync-"
+         "Befehlen, Syncthing und Duplicati unter Aufgaben → Import."),
+        ("Benachrichtigungs-Regeln",
+         "Unter Benachrichtigungen (global) und in jeder Aufgabe: **Wenn** (Ereignis, Ergebnis, Lauf-Art, Zahlen wie Fehler ab X, "
+         "gelöscht ab X, nichts kopiert, Datenmenge, Dauer, Uhrzeit, Wochentage, X Fehler in Folge, wieder ok nach Fehler, Aufgaben, "
+         "Gruppen, Ziel) **dann** senden, nicht senden oder in die Morgen-Zusammenfassung, höchstens alle X Minuten, **wohin** (Kanäle). "
+         "Die erste passende Regel entscheidet, Regeln der Aufgabe vor den globalen. **🧪 Hätte beim letzten Lauf ausgelöst?** prüft "
+         "die Regeln gegen die letzten Läufe. Dazu global und je Aufgabe: Benachrichtigung auch bei Testläufen ja oder nein."),
+        ("Morgen-Zusammenfassung und Bericht",
+         "Die **Morgen-Zusammenfassung** fasst die Läufe der Nacht in einer Nachricht zusammen (Fehler auf Wunsch sofort). Der Bericht kann "
+         "statt fester Tage „alles seit dem letzten Bericht“ enthalten, mit wählbarem Inhalt."),
+        ("Sprachsteuerung mit Home Assistant Assist",
+         "Unter Einstellungen → MQTT → **Sprachsteuerung**: fertige Sätze und Aktionen für Assist herunterladen, z. B. „Starte die "
+         "Aufgabe Fotos“ oder „Wie läuft die Sicherung?“. Braucht MQTT mit erlaubten Befehlen."),
     ]),
 ]
 

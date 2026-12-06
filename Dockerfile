@@ -5,8 +5,10 @@ FROM python:3.15-alpine
 # Time zone data comes via pip (tzdata). Bring Alpine packages (e.g. openssl, busybox) up to date during the build:
 # the Python base image is rebuilt less often than Alpine ships security fixes (since 1.60.8).
 # ARG VERSION comes first so the build cache runs this step again for every new version.
-ARG VERSION=1.60.8
+ARG VERSION=1.61.0
 RUN apk upgrade --no-cache
+# rsync (transfer over SSH) and restic (backup with versions) since 1.61.0; sshpass for SSH password login
+RUN apk add --no-cache rsync openssh-client sshpass restic
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 
 WORKDIR /app

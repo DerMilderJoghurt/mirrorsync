@@ -3,6 +3,50 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.61.0 – 2026-12-06
+**Big feature release: bell, live graph, insights, notification rules, rsync and restic**
+
+Jobs and programs
+- **Type and program when creating a job**: mirror, two-way sync or new **backup with versions**. Below it the program:
+  rclone, **rsync over SSH** (transfers only changed parts, resumes interrupted transfers; local and SFTP) or **restic**
+  (encrypted snapshots, repository on any storage location via rclone). "Automatic" picks a fitting one. Anything a
+  program can't do is greyed out. **🔎 Check destination** tests SSH/rsync or repository and password. Live graph, log,
+  bell, verify run and restore test work with all programs.
+- **🗄 Snapshots** for restic: list with dates, browse, download files, restore snapshots/folders/files. Retention via
+  `restic forget --prune`. The repository password is stored obscured and never returned by the API. The image now
+  ships rsync, openssh-client, sshpass and restic (Windows: rclone only).
+- **Tiered retention** (day/week/month/year), **self-healing** on repeated timeouts, **priorities** in the queue
+  (⤒ ▲ ▼ ⤓), **start conditions** (destination reachable, only in a specific network/VPN, otherwise retry later),
+  **lock** against simultaneous runs on the same destination, **pause on battery**, **final actions** (put the
+  destination to sleep/shut it down), **maintenance windows per storage location**, **job templates**, **file filter
+  tester**, **import** from rsync commands/crontab, Syncthing and Duplicati.
+- **Common rclone extra options as checkboxes** with explanations (e.g. `--timeout`, `--multi-thread-streams 0`).
+
+Display
+- **Live graph** like FreeFileSync: data and item curves with projection, speed, time left, files being transferred,
+  pause/stop and "when done".
+- **Log**: current file with ▶, selectable line count (10 to 1000 or all), filter "only files being transferred".
+- New sidebar entry **Insights**: event timeline, diagram (sources, jobs, chains, groups, destinations), storage health,
+  file search, folder sizes as a treemap, clean-up. Per job **📉 Trends** with curves and storage forecast.
+  **Favorites** at the top of the dashboard, **mobile quick view** `/quick`.
+
+Notifications
+- **🔔 Bell** next to "Tasks": all notifications (runs, warnings, sign-ins, updates, backups …), read/deleted per user.
+  In **Home Assistant** as sensor "Unread notifications" plus button "All read".
+- **If/Then/Where rules**, global and per job (job before global): event, run type, numbers (errors, deleted, copied,
+  GB, duration), time/weekdays, X errors in a row, recovered after error, job/group/destination; then send, don't send
+  or add to the morning summary, at most every X minutes; channels. Test "Would it have fired on the last run?". Plus,
+  globally and per job: notify for dry runs yes/no.
+- **Morning summary** of night runs, report "everything since the last report" with selectable content.
+
+Files and control
+- **File search** via an index of all storage locations, **preview** (image, PDF, text), **upload links** without
+  sign-in, **clean-up assistant** (empty folders, .partial, temp files, old logs; deletes only after selection).
+- **Voice control with Home Assistant Assist** (ready-made sentences and actions to download).
+- Everything with permissions (existing permissions such as `jobs.preview`, `jobs.restore`, `jobs.scripts`,
+  `files.delete` cover the new features), API/MCP (more than 40 new tools, deleting ones marked destructive), help and all
+  5 languages.
+
 ## 1.60.8 – 2026-12-05
 **Security update for the Docker image** (alerts from GitHub → Security → Code scanning)
 - The image now upgrades all Alpine packages during the build (`apk upgrade`). The hourly Trivy scan had reported

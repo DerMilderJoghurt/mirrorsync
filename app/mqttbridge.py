@@ -29,11 +29,11 @@ core = None
 DEFAULTS = {"mqtt_enabled": False, "mqtt_host": "", "mqtt_port": "1883", "mqtt_tls": False, "mqtt_tls_insecure": False,
             "mqtt_user": "", "mqtt_password": "", "mqtt_topic": "mirrorsync", "mqtt_discovery": True,
             "mqtt_discovery_prefix": "homeassistant", "mqtt_interval": "10", "mqtt_commands": False, "mqtt_client_id": "",
-            "mqtt_cmd_jobs": True, "mqtt_cmd_approve": True, "mqtt_cmd_update": True, "mqtt_cmd_system": True,
+            "mqtt_cmd_jobs": True, "mqtt_cmd_approve": True, "mqtt_cmd_update": True, "mqtt_cmd_system": True, "mqtt_cmd_bell": True,
             "mqtt_space": True, "mqtt_space_interval": "60"}
 SECRET = ("mqtt_password",)
 # Befehlsbereiche (seit 1.60.3): einzeln abschaltbar, damit z. B. Updates oder Neustart nicht ueber MQTT moeglich sind
-CMD_AREAS = ("jobs", "approve", "update", "system")
+CMD_AREAS = ("jobs", "approve", "update", "system", "bell")
 JOB_CMDS = ("run", "start", "dry", "test", "verify", "restore", "retry", "stop", "pause", "resume")
 TOPIC_RE = re.compile(r"^[A-Za-z0-9_\-/]{1,80}$")
 _lock = threading.RLock()
@@ -88,6 +88,8 @@ def commands_view(c=None):
         out.append({"topic": f"{b}/job/<id>/set", "payloads": ["approve", "dismiss"]})
     if allowed("update", c):
         out.append({"topic": f"{b}/update/set", "payloads": ["check", "install", "smart"] if core.selfupdate_possible() else ["check", "smart"]})
+    if allowed("bell", c):
+        out.append({"topic": f"{b}/bell/set", "payloads": ["read_all"]})
     if allowed("system", c):
         out += [{"topic": f"{b}/system/set", "payloads": ["restart", "backup"]},
                 {"topic": f"{b}/maintenance/set", "payloads": ["ON", "OFF"]},
@@ -209,6 +211,18 @@ def global_state(jobs):
             "bw_limit": has_bw and not s.get("bw_off"), "bw_configured": has_bw, "bw_off": bool(s.get("bw_off")),
             "bw_text": core.bwlimit.describe(bw, s.get("bw_unit") or "MB/s") if has_bw else "",
             "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
+def bell_state():
+    """Glocke fuer Home Assistant: ungelesene Meldungen des eingestellten Benutzers (Einstellung mqtt_bell_user)."""
+    try:
+        user = core.bell.mqtt_user()
+        acc = core.bell.mqtt_access(user)
+        rows, unread = core.bell.items(user, acc, limit=5, unread_only=True)
+        return {"unread": unread, "user": user, "latest": [{"title": r["title"], "time": r["ts"], "level": r["level"]} for r in rows],
+                "latest_title": rows[0]["title"] if rows else ""}
+    except Exception:  # noqa: BLE001
+        return {"unread": 0, "latest": []}
 
 
 def update_state():
@@ -396,6 +410,12 @@ def discovery(cl, jobs):
                                                  "value_template": "{{ 'OFF' if value_json.bw_off else 'ON' }}"})
     else:
         _undisc(cl, [("binary_sensor", "bandwidth")])
+    # Glocke (seit 1.61.0): ungelesene Meldungen als Zaehler, Knopf „alle gelesen“
+    _disc(cl, "sensor", "bell_unread", {"name": t("Ungelesene Meldungen"), "unique_id": "mirrorsync_bell_unread", "state_topic": b + "/bell/state",
+                                        "value_template": "{{ value_json.unread }}", "icon": "mdi:bell-badge",
+                                        "json_attributes_topic": b + "/bell/state", "state_class": "measurement"})
+    _btn(cl, allowed("bell"), ("button", "bell_read"), {"name": t("Alle Meldungen gelesen"), "unique_id": "mirrorsync_bell_read",
+                                                         "command_topic": b + "/bell/set", "payload_press": "read_all", "icon": "mdi:bell-check"})
     space = (_state["cfg"] or {}).get("mqtt_space", True)
     now = set()
     for jid, j in jobs.items():
@@ -517,6 +537,7 @@ def publish_all(cl, disc=False):
     cl.publish(b + "/state", json.dumps(global_state(jobs), ensure_ascii=False, default=str), qos=0, retain=True)
     cl.publish(b + "/update/state", json.dumps(update_state(), ensure_ascii=False, default=str), qos=0, retain=True)
     cl.publish(b + "/update/info", json.dumps(update_info(), ensure_ascii=False, default=str), qos=0, retain=True)
+    cl.publish(b + "/bell/state", json.dumps(bell_state(), ensure_ascii=False, default=str), qos=0, retain=True)
     if not disc:
         _update_button(cl)
     for jid, j in jobs.items():
@@ -640,6 +661,11 @@ def _on_message(cl, userdata, msg):
             elif payload == "install":
                 st, text = core.run_selfupdate("MQTT")
                 _audit("Update angefordert", f"v{core.VERSION}", core.i18n.t(text, lang=core.i18n.default_lang), cat="system")
+        elif topic == b + "/bell/set":
+            if allowed("bell") and payload in ("read_all", "read", "press"):
+                user = core.bell.mqtt_user()
+                n = core.bell.mark_read(user, core.bell.mqtt_access(user))
+                _audit("Meldungen als gelesen markiert", core.i18n.t("Glocke"), f"{n}", cat="system")
         elif topic == b + "/system/set":
             if not allowed("system"):
                 return
@@ -701,7 +727,7 @@ def _connect(c):
             client.publish(base() + "/status", "online", qos=1, retain=True)
             if c.get("mqtt_commands"):
                 for sub in ("/job/+/set", "/job/+/pause/set", "/group/+/set", "/maintenance/set", "/bandwidth/set",
-                            "/update/set", "/system/set"):
+                            "/update/set", "/system/set", "/bell/set"):
                     client.subscribe(base() + sub)
             _wake.set()
             _state["disc"] = True

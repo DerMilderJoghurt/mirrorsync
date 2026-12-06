@@ -71,6 +71,15 @@ EVENTS = {
         "title": "📊 MirrorSync: Wochenbericht {zeitraum}",
         "body": "{titel}\nLäufe: {laeufe} ({ok_anzahl} ok, {fehler_anzahl} mit Fehler) · übertragen: {daten} · Laufzeit: {dauer}\n\n{liste}{fehler_liste}{hinweise}",
     },
+    "summary": {
+        "label": "Morgen-Zusammenfassung der Nachtläufe",
+        "vars": [("zeitraum", "Zeitraum der Nacht", "05.12. 22:00–07:00"), ("laeufe", "Anzahl Läufe", "6"), ("ok_anzahl", "davon erfolgreich", "5"),
+                 ("fehler_anzahl", "davon fehlgeschlagen", "1"), ("daten", "übertragene Datenmenge", "4,2 GB"),
+                 ("liste", "eine Zeile je Lauf", "✅ 03:00 NAS → Docker: 17 kopiert, 3 gelöscht, 1,2 GB"),
+                 ("fehler_liste", "Fehler der Nacht, je Zeile", "")],
+        "title": "🌅 MirrorSync: Nachtläufe {zeitraum}",
+        "body": "{titel}\nLäufe: {laeufe} ({ok_anzahl} ok, {fehler_anzahl} mit Fehler) · übertragen: {daten}\n\n{liste}{fehler_liste}",
+    },
     "login_fail": {
         "label": "Fehlgeschlagene Anmeldungen",
         "vars": [("anzahl", "Anzahl gesammelter Fehlversuche", "2"), ("anmeldungen", "„Anmeldung“ oder „Anmeldungen“", "Anmeldungen"),
