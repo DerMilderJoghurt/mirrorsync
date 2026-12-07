@@ -3,6 +3,16 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.61.3 – 2026-12-07
+**Live-Grafik direkt aus dem Log öffnen**
+
+- Läuft eine Aufgabe, steht im Log oben neben **Stopp** der Knopf **📈 Live**. Er öffnet die Live-Grafik des Laufs
+  (Daten- und Elemente-Verlauf, Tempo, Restzeit, Pause, „Wenn fertig“) wie bei FreeFileSync.
+- Derselbe Knopf erscheint im Verlauf in der Zeile des laufenden Laufs und in der Ansicht **Ganzes Log mit Filter**,
+  solange der Lauf läuft. Recht `jobs.logs`.
+- API und MCP: `job_log` und `get_run_log_tail` liefern `live_view` (Link zur Live-Grafik, solange der Lauf läuft).
+  Hilfe-Eintrag „Live-Grafik aus dem Log öffnen“, Übersetzungen (en, es, fr, it).
+
 ## 1.61.2 – 2026-12-07
 **Speicherort bearbeiten: Knopfleiste ganz unten**
 

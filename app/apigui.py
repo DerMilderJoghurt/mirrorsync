@@ -2323,7 +2323,7 @@ def a_test_notify_all(a):
 @action("get_run_log_tail", "GET", "/jobs/{job_id}/runs/{run_id}/tail", "jobs.logs", "Aufgaben",
         "Neue Zeilen eines Lauf-Logs ab Byte-Position pos (wie das Live-Log der GUI). Ohne pos die letzten Zeilen. "
         "Liefert pos (für den nächsten Aufruf), lines [[art, text]] mit art error|warn|copied|deleted|notice|info, live "
-        "(läuft noch) und status. run_id \"current\" = laufender bzw. letzter Lauf. filter: all, error, warn, copied, deleted, notice.",
+        "(läuft noch), live_view (Link zur Live-Grafik, solange der Lauf läuft) und status. run_id \"current\" = laufender bzw. letzter Lauf. filter: all, error, warn, copied, deleted, notice.",
         {"job_id": S(STR), "run_id": S(STR), "pos": S(INT), "filter": S(STR, enum=["all", "error", "warn", "copied", "deleted", "notice"]),
          "q": S(STR, "Suchtext")}, ["job_id", "run_id"], ro=True)
 def a_run_tail(a):
@@ -2343,7 +2343,9 @@ def a_run_tail(a):
     flt = a.get("filter") or "all"
     if flt not in core.LOG_FILTERS:
         raise ApiError(400, core.i18n.t("Unbekannter Filter: {0}", flt))
-    return dict(core.log_tail(jid, run, pos, flt, a.get("q") or ""), job=jid, run=run)
+    out = dict(core.log_tail(jid, run, pos, flt, a.get("q") or ""), job=jid, run=run)
+    out["live_view"] = f"/job/{jid}/live" if out.get("live") else None   # seit 1.61.3: Link zur Live-Grafik
+    return out
 
 
 @action("compare_runs", "GET", "/jobs/{job_id}/compare", "jobs.logs", "Aufgaben",

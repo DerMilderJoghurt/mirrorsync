@@ -602,7 +602,9 @@ def op_log(jid, run_id=None, flt="all", q="", max_lines=500):
                 if len(lines) > max_lines:
                     lines.pop(0)
     entry = next((h for h in hist if h.get("run") == run_id), None)
-    return {"job": jid, "run": run_id, "running": core._current_run.get(jid) == run_id, "entry": entry,
+    running = core._current_run.get(jid) == run_id
+    return {"job": jid, "run": run_id, "running": running, "entry": entry,
+            "live_view": f"/job/{jid}/live" if running else None,
             "matching_lines": total, "lines": lines}
 
 
@@ -691,7 +693,7 @@ TOOLS = [
      _schema(dict(JOB_ID, limit={"type": "integer", "default": 20}), ["job_id"]),
      lambda a: op_history(a["job_id"], a.get("limit", 20)), True),
     ("job_log", "Log eines Laufs (ohne run_id: letzter bzw. laufender Lauf). Filter: all, error, warn, copied, deleted, notice. "
-     "Für neue Zeilen eines laufenden Syncs get_run_log_tail.",
+     "Für neue Zeilen eines laufenden Syncs get_run_log_tail. Läuft der Lauf, enthält live_view den Link zur Live-Grafik (Werte mit get_live_view).",
      "jobs.logs", _schema(dict(JOB_ID, run_id={"type": "string"}, filter={"type": "string", "enum": ["all", "error", "warn", "copied", "deleted", "notice"]},
                                search={"type": "string"}, max_lines={"type": "integer", "default": 200}), ["job_id"]),
      lambda a: op_log(a["job_id"], a.get("run_id"), a.get("filter", "all"), a.get("search", ""), a.get("max_lines", 200)), True),

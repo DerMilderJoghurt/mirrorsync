@@ -802,6 +802,9 @@ SECTIONS = [
          "📈 bei einer laufenden Aufgabe zeigt wie in FreeFileSync zwei Verläufe (Daten und Elemente) mit Hochrechnung, Tempo, "
          "verarbeitet und verbleibend, Zeit und Restzeit, die gerade übertragenen Dateien sowie **Pause**, **Stopp** und **Wenn fertig** "
          "(z. B. NAS schlafen legen). Funktioniert mit rclone, rsync und restic. Rechte `jobs.logs` und `jobs.run`."),
+        ("Live-Grafik aus dem Log öffnen",
+         "Läuft eine Aufgabe, steht im Log oben neben **Stopp** der Knopf **📈 Live**. Er öffnet die Live-Grafik dieses Laufs. "
+         "Du findest ihn auch im Verlauf in der Zeile des laufenden Laufs und in der Ansicht **Ganzes Log mit Filter**. Recht `jobs.logs`."),
         ("Log: aktuelle Datei und Zeilenzahl",
          "Im Log stehen die gerade übertragenen Dateien mit ▶ und Fortschritt. Oben wählst du, wie viele Zeilen gezeigt werden (10 bis "
          "1000 oder alle), und mit dem Filter „Nur gerade übertragene Dateien“."),

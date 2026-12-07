@@ -3,6 +3,16 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.61.3 – 2026-12-07
+**Open the live graph straight from the log**
+
+- While a job is running, the log shows the **📈 Live** button next to **Stop**. It opens the live graph of the run
+  (data and items over time, speed, time left, pause, “When done”) like in FreeFileSync.
+- The same button appears in the history on the row of the running run and in the **Full log with filter** view while
+  the run is in progress. Permission `jobs.logs`.
+- API and MCP: `job_log` and `get_run_log_tail` return `live_view` (link to the live graph while the run is in progress).
+  Help entry “Open the live graph from the log”, translations (en, es, fr, it).
+
 ## 1.61.2 – 2026-12-07
 **Edit storage location: button bar at the bottom**
 
