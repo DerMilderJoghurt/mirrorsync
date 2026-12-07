@@ -1864,7 +1864,6 @@ if(LOCS.length){const q=new URLSearchParams(location.search);const ok=v=>LOCS.so
 <textarea name="raw_conf" id="raw_conf" rows="{{ [(raw or '').count('\n') + 3, 18]|min }}" spellcheck="false" style="font-family:ui-monospace,monospace;width:100%" oninput="document.getElementById('rawnote').hidden=this.value.trim()===document.getElementById('raw_orig').value.trim()">{{ raw or '' }}</textarea>
 <textarea id="raw_orig" name="raw_orig" hidden>{{ form.get('raw_orig') if form.get('raw_orig') is not none else (raw or '') }}</textarea>
 <div class="msg info" id="rawnote" hidden style="margin:8px 0 0">Du hast den Text geändert: Beim Speichern gilt dieser Text, die Felder oben werden dann nicht übernommen.</div></details>{% endif %}
-<div class="savebar"><div><button class="btn pri">{{ "Speichern" if name else "Weiter" }}</button>{% if name and can("remotes.test") %} <button class="btn" name="after" value="test" title="Speichern und danach die Verbindung prüfen">🔌 Speichern und Verbindung testen</button>{% endif %}{% if can("remotes.test") %} <button class="btn" name="after" value="probe" formnovalidate title="Mit den eingegebenen Daten verbinden, ohne zu speichern">🔍 Nur testen, nicht speichern</button>{% endif %} <a class="btn" href="/remotes">Abbrechen</a></div></div>
 </form>
 <script>
 const P={{ providers|tojson }}, EX={{ (existing or {})|tojson }}, FORM={{ form|tojson if form else '{}' }}, EDIT={{ 'true' if name else 'false' }};
@@ -1959,6 +1958,8 @@ function sdCrumbs(){const c=document.getElementById('sdcrumbs');c.innerHTML='';c
 function sdUse(){document.getElementById('start_dir').value=SD.path;document.getElementById('sdpick').hidden=true}
 </script>
 {% if name %}{% with mw=REMOTE_MAINT(name) %}{% include "remote_maint.html" %}{% endwith %}{% endif %}
+{# Knopfleiste ganz unten (unter dem Wartungsfenster), gehört per form="rf" zum Hauptformular #}
+<div class="savebar"><div><button form="rf" class="btn pri">{{ "Speichern" if name else "Weiter" }}</button>{% if name and can("remotes.test") %} <button form="rf" class="btn" name="after" value="test" title="Speichern und danach die Verbindung prüfen">🔌 Speichern und Verbindung testen</button>{% endif %}{% if can("remotes.test") %} <button form="rf" class="btn" name="after" value="probe" formnovalidate title="Mit den eingegebenen Daten verbinden, ohne zu speichern">🔍 Nur testen, nicht speichern</button>{% endif %} <a class="btn" href="/remotes">Abbrechen</a></div></div>
 {% endblock %}""",
 
 "remote_wizard.html": r"""{% extends "base.html" %}{% block title %}{{ name }} einrichten{% endblock %}{% block body %}

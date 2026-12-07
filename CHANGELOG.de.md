@@ -3,6 +3,12 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.61.2 – 2026-12-07
+**Speicherort bearbeiten: Knopfleiste ganz unten**
+
+- Im Formular eines Speicherorts steht der Bereich **🛠 Wartungsfenster** jetzt über der Knopfleiste. **Speichern**,
+  **🔌 Speichern und Verbindung testen**, **🔍 Nur testen, nicht speichern** und **Abbrechen** sind ganz unten.
+
 ## 1.61.1 – 2026-12-06
 **Startverzeichnis für Speicherorte**
 

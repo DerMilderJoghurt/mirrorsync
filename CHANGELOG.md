@@ -3,6 +3,12 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.61.2 – 2026-12-07
+**Edit storage location: button bar at the bottom**
+
+- In the storage location form, the **🛠 Maintenance window** section now sits above the button bar. **Save**,
+  **🔌 Save and test connection**, **🔍 Test only, do not save** and **Cancel** are at the very bottom.
+
 ## 1.61.1 – 2026-12-06
 **Start directory for storage locations**
 
