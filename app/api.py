@@ -751,7 +751,7 @@ DESTRUCTIVE_PREFIXES = ("delete_", "purge_", "prune_", "restore_", "revoke_", "r
 DESTRUCTIVE_TOOLS = {"run_job", "run_job_group", "run_job_targets", "resync_job", "approve_job", "dismiss_delete_warning",
                      "move_files", "rename_file", "write_file", "upload_file", "copy_files", "self_update", "restart_container",
                      "import_backup", "import_ffs", "update_access_rules", "block_ip", "call_environment",
-                     "resolve_environment_conflict", "set_maintenance"}
+                     "resolve_environment_conflict", "set_maintenance", "renew_status_page_link"}
 NOT_DESTRUCTIVE = {"restore_test_job", "restore_role"}   # Test in einen Testordner bzw. geloeschte Vorlage-Rolle zurueckholen
 
 

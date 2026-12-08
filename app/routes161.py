@@ -323,7 +323,7 @@ def register(app, core_module):
     def live_page(job_id):
         j = _job_or_404(job_id)
         return core.render_template("live.html", job_id=job_id, job=j, opts=core.plus.when_done_options(j),
-                                    can_end=g.access.has("jobs.scripts"))
+                                    can_end=g.access.has("jobs.scripts"), forecast=core.runforecast.run_forecast(j))
 
     @app.get("/job/<job_id>/live.json")
     def live_json(job_id):

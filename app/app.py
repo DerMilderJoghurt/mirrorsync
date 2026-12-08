@@ -80,6 +80,7 @@ import filetools
 import importers
 import assist
 import jobgroups
+import runforecast
 import hooks
 import bot
 import settingsnav
@@ -2784,6 +2785,13 @@ def start_job(job_id, dry_run=False, by="Zeitplan", mode="full", manual=False, r
         dry = (dry_run or bool(job.get("dry_run"))) and mode != "verify"
         logf.write(f"=== Start: {datetime.datetime.now():%Y-%m-%d %H:%M:%S}, gestartet von {by}"
                    f"{'  (TESTLAUF, nichts wird verändert)' if dry else ''} ===\n")
+        if mode != "verify" and not dry:
+            try:   # Lauf-Vorhersage aus frueheren Laeufen (seit 1.61.4), nur zur Information
+                fct = runforecast.short(job)
+                if fct:
+                    logf.write(f"=== {fct} ===\n")
+            except Exception:  # noqa: BLE001
+                pass
         if mode == "verify" and restore_only:
             logf.write("=== Nur Wiederherstellungs-Test: Stichproben aus dem Ziel werden zurückgeholt und mit der Quelle verglichen, verändert wird nichts. ===\n")
         elif mode == "verify":
@@ -3672,8 +3680,8 @@ def auth():
     blocked = _ip_blocked()
     if blocked:
         return blocked
-    if request.path.startswith(("/s/", "/calendar/", "/hook/", "/bot/discord")):
-        return None   # Freigabelinks, Kalender-Abo, Start-Webhooks: Token in der Adresse; Discord: Signatur (seit 1.58.0/1.59.0)
+    if request.path.startswith(("/s/", "/calendar/", "/hook/", "/bot/discord", "/status/")):
+        return None   # Freigabelinks, Kalender-Abo, Start-Webhooks, Statusseite: Token in der Adresse; Discord: Signatur (seit 1.58.0/1.59.0/1.61.4)
     if request.path.startswith(("/static", "/health/")) or request.path in ("/health", "/favicon.ico", "/metrics"):
         return None   # /health/jobs und /metrics pruefen den Zugriff selbst (API-Key, Sitzung oder freigegeben)
     if request.path.startswith(("/api/v1", "/mcp")) and not (request.cookies.get(app.config["SESSION_COOKIE_NAME"])
@@ -4362,7 +4370,8 @@ def index():
                          live_full_text=live_full_text(job) if trig == "live" else "",
                          direction="bisync" if is_bisync(job) else "mirror", tags=job_tags(job), queued=queue_pos(job_id),
                          n_dests=len(extra_dests(job)), size_text=size_text(job), dest_rows=target_status_view(job), restore_text=restore_sched_text(job),
-                         failed_dests=failed_targets(job) if job_id not in _running else [], **next_start_view(jobs, job_id)))
+                         failed_dests=failed_targets(job) if job_id not in _running else [], forecast_text=runforecast.short(job),
+                         **next_start_view(jobs, job_id)))
     tag = request.args.get("tag", "").strip()
     if tag:
         rows = [r for r in rows if tag.lower() in [t.lower() for t in r["tags"]]]
@@ -6089,6 +6098,7 @@ def show_log(job_id):
     follower_names = sorted((j["name"] for j in load_jobs().values() if trigger_of(j) == "after" and j.get("after_job") == job_id),
                             key=str.lower)
     return render_template("log.html", job=job, job_id=job_id, current=current, queued=queue_pos(job_id), follower_names=follower_names, msg=session.pop("flash", None),
+                           forecast=runforecast.run_forecast(job),
                            dest_rows=dest_rows, failed_dests=failed, usage_hist=bool(usage_history(job_id)),
                            running=running, auto_refresh=False, keep_runs=runs, keep_days=days,
                            has_file={h.get("run"): bool(h.get("run")) and os.path.exists(run_log_path(job_id, h["run"]))
@@ -10291,6 +10301,7 @@ api.register(app, sys.modules[__name__])
 filemgr.register(app, sys.modules[__name__])
 sharelinks.register(app, sys.modules[__name__], filemgr)
 ical.core = sys.modules[__name__]
+runforecast.core = sys.modules[__name__]
 # 1.61.0: Glocke, Live-Grafik, Zusatzfunktionen
 bell.core = liveview.core = engines.core = digest.core = insights.core = filetools.core = assist.core = sys.modules[__name__]
 filetools.fm = filemgr
@@ -10304,6 +10315,8 @@ app.jinja_env.globals["ENGINE_UNSUPPORTED"] = lambda: {k: engines.unsupported(k)
 bell.LISTENERS.append(lambda: mqttbridge.push())
 import routes161  # noqa: E402
 routes161.register(app, sys.modules[__name__])
+import statuspage  # noqa: E402
+statuspage.register(app, sys.modules[__name__])
 app.jinja_env.globals.update(FAVS=lambda: routes161.favorites() if g.get("user") else [], FAV_ROWS=routes161.fav_rows, BELL_UNREAD=lambda: bell.unread_count(g.user, g.access) if g.get("user") else 0)
 import apiplus  # noqa: E402,F401  (registriert die neuen API-/MCP-Tools vor apigui.register)
 apigui.register(app, sys.modules[__name__])

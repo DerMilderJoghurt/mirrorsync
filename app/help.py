@@ -720,6 +720,18 @@ SECTIONS = [
          "installierte Variante lädt dafür den Installer und installiert ihn still, Windows fragt dabei nach Adminrechten."),
     ]),
     ("monitor", "📈", "Überwachung mit Uptime Kuma und Home Assistant", "/settings/monitoring", [
+        ("Statusseite ohne Login",
+         "Unter Einstellungen → Monitoring → **Statusseite** einschalten. MirrorSync erzeugt einen geheimen Link "
+         "`/status/<Token>`: eine schreibgeschützte Seite mit Gesamtampel (OK, Warnung, Fehler, läuft), einer Kachel pro Aufgabe "
+         "(Ampel, letzter Lauf mit Ergebnis und Fehlerzahl, nächster Lauf, Vorhersage, bei laufenden Aufgaben Fortschritt, Tempo und "
+         "Restzeit) und der Erreichbarkeit der Speicherorte. Sie lädt sich selbst neu, hat keine Knöpfe und zeigt keine Pfade oder "
+         "Zugangsdaten. Wahlweise nur aus dem eigenen Netz, nur ausgewählte Aufgaben, hell oder dunkel (`?theme=dark`), kompakt "
+         "(`?compact=1`). **Neuen Link erzeugen** macht den alten ungültig. Als JSON: derselbe Link mit `.json`. Recht `system.statuspage`."),
+        ("Statusseite in Home Assistant",
+         "Im Dashboard die Karte **Webseite** (iframe) mit dem Link der Statusseite anlegen. Damit der Browser die Seite im iframe "
+         "zeigt, unter Einstellungen → Anmeldung und Sicherheit → **Einbetten (iframe)** die Adresse von Home Assistant eintragen, "
+         "z. B. `https://ha.example.de:8123`. Für ein Tablet an der Wand den Link einfach im Browser im Vollbild öffnen.",
+         "type: iframe\nurl: {base}/status/<Token>?theme=dark\naspect_ratio: 75%"),
         ("Health-Check /health/jobs",
          "Antwortet mit HTTP 200, wenn alle Aufgaben in Ordnung sind, sonst 503 (Fehler, überfällig, Löschwarnung, "
          "Abweichung beim Prüflauf), z. B. `{\"status\": \"ok\", \"summary\": \"3 Aufgaben ok, letzter Sync vor 5 "
@@ -802,6 +814,12 @@ SECTIONS = [
          "📈 bei einer laufenden Aufgabe zeigt wie in FreeFileSync zwei Verläufe (Daten und Elemente) mit Hochrechnung, Tempo, "
          "verarbeitet und verbleibend, Zeit und Restzeit, die gerade übertragenen Dateien sowie **Pause**, **Stopp** und **Wenn fertig** "
          "(z. B. NAS schlafen legen). Funktioniert mit rclone, rsync und restic. Rechte `jobs.logs` und `jobs.run`."),
+        ("Lauf-Vorhersage",
+         "MirrorSync schätzt aus den letzten bis zu 10 erfolgreichen echten Läufen (ohne Testläufe und Prüfungen), wie lange der nächste "
+         "Lauf dauert und wie viel übertragen wird: Median mit üblicher Spanne. Zu sehen im Log der Aufgabe (🔮), als Hinweis am "
+         "Start-Knopf in der Aufgabenliste, in der Live-Grafik, auf der Statusseite und am Anfang jedes Lauf-Logs. Bei wenigen Läufen "
+         "steht „noch unsicher“, liegt der letzte Lauf länger zurück als üblich, ein Hinweis, dass es mehr werden kann. Nur Anzeige, "
+         "steuert nichts. API/MCP: `get_run_forecast`."),
         ("Live-Grafik aus dem Log öffnen",
          "Läuft eine Aufgabe, steht im Log oben neben **Stopp** der Knopf **📈 Live**. Er öffnet die Live-Grafik dieses Laufs. "
          "Du findest ihn auch im Verlauf in der Zeile des laufenden Laufs und in der Ansicht **Ganzes Log mit Filter**. Recht `jobs.logs`."),

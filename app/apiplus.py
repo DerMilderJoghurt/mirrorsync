@@ -382,3 +382,49 @@ def a_snap_restore(a):
 def _q(v):
     from urllib.parse import quote
     return quote(str(v or ""), safe="")
+
+
+# ================================================================= Statusseite ohne Login und Lauf-Vorhersage (seit 1.61.4)
+STATUS_PROPS = {"enabled": S(BOOL, "Statusseite eingeschaltet"), "lan_only": S(BOOL, "nur aus dem eigenen Netz (private Adressen)"),
+                "refresh": S(INT, "neu laden alle … Sekunden (5–3600)"), "show_remotes": S(BOOL, "Erreichbarkeit der Speicherorte zeigen"),
+                "jobs": STRS, "title": S(STR, "Überschrift (leer = MirrorSync)"),
+                "theme": S(STR, enum=["auto", "light", "dark"]), "lang": S(STR, "Sprache der Seite (leer = Systemsprache)")}
+
+
+@action("get_status_page", "GET", "/settings/statuspage", "system.statuspage", "Einstellungen",
+        "Statusseite ohne Login (schreibgeschützt, z. B. Webseiten-Karte in Home Assistant oder Kiosk): enabled, url (geheimer "
+        "Link mit Token), lan_only, refresh, show_remotes, jobs (IDs, leer = alle), title, theme, lang.", ro=True)
+def a_status_get(a):
+    return dict(core().statuspage.public_conf(), ok=True)
+
+
+@action("update_status_page", "PUT", "/settings/statuspage", "system.statuspage", "Einstellungen",
+        "Statusseite ein- oder ausschalten und einstellen (nur angegebene Felder). Beim ersten Einschalten entsteht der geheime Link.",
+        STATUS_PROPS)
+def a_status_set(a):
+    keys = {"enabled": "status_page", "lan_only": "status_lan_only", "refresh": "status_refresh", "show_remotes": "status_remotes",
+            "jobs": "status_jobs", "title": "status_title", "theme": "status_theme", "lang": "status_lang"}
+    js = {keys[k]: (str(v) if k == "refresh" else v) for k, v in a.items() if k in keys}
+    return _call("POST", "/settings/statuspage", js=js)
+
+
+@action("renew_status_page_link", "POST", "/settings/statuspage/token", "system.statuspage", "Einstellungen",
+        "Neuen geheimen Link für die Statusseite erzeugen. Der alte funktioniert danach nicht mehr (auch nicht in Home Assistant): "
+        "nur nach Rückfrage beim Benutzer.")
+def a_status_token(a):
+    return _call("POST", "/settings/statuspage/token")
+
+
+@action("get_status_page_data", "GET", "/settings/statuspage/data", "system.statuspage", "Einstellungen",
+        "Inhalt der Statusseite wie ohne Login: overall (green|yellow|red), counts, jobs (Ampel, letzter und nächster Lauf, "
+        "Fortschritt, Vorhersage), remotes (Erreichbarkeit), maintenance.", ro=True)
+def a_status_data(a):
+    return dict(core().statuspage.data(), ok=True)
+
+
+@action("get_run_forecast", "GET", "/jobs/{job_id}/run-forecast", "jobs.view", "Aufgaben",
+        "Lauf-Vorhersage aus früheren erfolgreichen Läufen: duration (s, Median), duration_low/high, bytes, bytes_low/high, files, "
+        "runs (Grundlage), confidence (high|medium|low), longer_gap (letzter Lauf länger her als üblich), text.", JID, ["job_id"], ro=True)
+def a_run_forecast(a):
+    j = _job(a)
+    return dict(core().runforecast.run_forecast(j), ok=True, job_id=a["job_id"], name=j.get("name", a["job_id"]))

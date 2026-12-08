@@ -3,6 +3,28 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.61.4 – 2026-12-08
+**Status page without login and run forecast**
+
+- New **status page without login** (Settings → Monitoring → **🚦 Status page**): a read-only page for embedding in
+  Home Assistant (“Webpage” card) or as a kiosk on a tablet. At the top the overall traffic light (OK, warning, error,
+  running, off), below one tile per job with traffic light, last run (time, result, error count, amount, duration), next
+  run and forecast. For running jobs a progress bar, speed and time left. At the bottom the reachability of the storage
+  locations (latest value from storage health, maintenance windows).
+- The page has no buttons and shows no paths, credentials or error messages. It reloads itself (adjustable, default
+  30 s) and shows “No connection” when MirrorSync does not answer.
+- Access via a secret link `/status/<token>` that you can renew at any time (the old one then stops working). Optionally
+  only from your own network (off by default), only selected jobs, own heading, light/dark, language. Append
+  `?theme=dark`, `?compact=1`, `?lang=de`. The same data as JSON at `/status/<token>.json`.
+- Embedding in an iframe follows **Login and security → Embedding (iframe)**; the settings page shows whether the Home
+  Assistant address is entered and a ready-made card to copy.
+- **Run forecast:** from the last up to 10 successful real runs, MirrorSync estimates how long the next run will take and
+  how much will be transferred (median with the usual range, confidence, hint after an unusually long gap). Shown in the
+  job log (🔮), on the start button in the job list, in the live graph, on the status page and as a line at the start of
+  every run log. Display only, it controls nothing.
+- New permission `system.statuspage`. API and MCP: `get_status_page`, `update_status_page`, `renew_status_page_link`,
+  `get_status_page_data`, `get_run_forecast`. Help entries and translations (en, es, fr, it).
+
 ## 1.61.3 – 2026-12-07
 **Open the live graph straight from the log**
 

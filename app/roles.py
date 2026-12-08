@@ -61,6 +61,7 @@ PERM_GROUPS = [
         ("system.maintenance", "Wartungsmodus ein- und ausschalten (alle automatischen Starts auf einmal anhalten)"),
         ("system.webhooks", "Start-Webhooks verwalten (Aufgaben und Gruppen per Link ohne Anmeldung starten, z. B. aus Home Assistant oder n8n)"),
         ("system.bot", "Telegram- und Discord-Bot einrichten (Aufgaben per Chat starten und abfragen)"),
+        ("system.statuspage", "Statusseite ohne Login einrichten (geheimen Link erzeugen, z. B. für Home Assistant oder ein Tablet an der Wand)"),
     ]),
     ("Umgebungen", [
         ("envs.view", "auf andere MirrorSync-Instanzen (Umgebungen) umschalten und sie über diese Zentrale bedienen (dort gelten die Rechte des API-Keys)"),

@@ -3,6 +3,28 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.61.4 – 2026-12-08
+**Statusseite ohne Login und Lauf-Vorhersage**
+
+- Neue **Statusseite ohne Login** (Einstellungen → Monitoring → **🚦 Statusseite**): eine schreibgeschützte Seite zum
+  Einbetten in Home Assistant (Karte „Webseite“) oder als Kiosk auf einem Tablet. Oben die Gesamtampel (OK, Warnung,
+  Fehler, läuft, aus), darunter eine Kachel pro Aufgabe mit Ampel, letztem Lauf (Zeit, Ergebnis, Fehlerzahl, Menge,
+  Dauer), nächstem Lauf und Vorhersage. Bei laufenden Aufgaben Fortschrittsbalken, Tempo und Restzeit. Unten die
+  Erreichbarkeit der Speicherorte (letzter Messwert der Speicherort-Gesundheit, Wartungsfenster).
+- Die Seite hat keine Knöpfe und zeigt keine Pfade, Zugangsdaten oder Fehlermeldungen. Sie lädt sich selbst neu
+  (einstellbar, Standard 30 s) und zeigt „Keine Verbindung“, wenn MirrorSync nicht antwortet.
+- Freigabe über einen geheimen Link `/status/<Token>`, den du jederzeit neu erzeugen kannst (der alte geht dann nicht
+  mehr). Optional nur aus dem eigenen Netz (Standard aus), nur ausgewählte Aufgaben, eigene Überschrift, hell/dunkel,
+  Sprache. Anhängen: `?theme=dark`, `?compact=1`, `?lang=en`. Dieselben Daten als JSON unter `/status/<Token>.json`.
+- Einbetten per iframe richtet sich nach **Anmeldung und Sicherheit → Einbetten (iframe)**; die Einstellungsseite zeigt,
+  ob die Adresse von Home Assistant eingetragen ist, und eine fertige Karte zum Kopieren.
+- **Lauf-Vorhersage:** MirrorSync schätzt aus den letzten bis zu 10 erfolgreichen echten Läufen, wie lange der nächste
+  Lauf dauert und wie viel übertragen wird (Median mit üblicher Spanne, Sicherheit, Hinweis bei ungewöhnlich langer
+  Pause). Zu sehen im Log der Aufgabe (🔮), am Start-Knopf in der Aufgabenliste, in der Live-Grafik, auf der
+  Statusseite und als Zeile am Anfang jedes Lauf-Logs. Nur Anzeige, steuert nichts.
+- Neues Recht `system.statuspage`. API und MCP: `get_status_page`, `update_status_page`, `renew_status_page_link`,
+  `get_status_page_data`, `get_run_forecast`. Hilfe-Einträge und Übersetzungen (en, es, fr, it).
+
 ## 1.61.3 – 2026-12-07
 **Live-Grafik direkt aus dem Log öffnen**
 

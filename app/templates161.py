@@ -140,6 +140,7 @@ $('ft_go').onclick=()=>run(false);$('ft_src').onclick=()=>run(true)})();</script
 .lvk{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.lvk b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .lvbig{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}.lvcur{font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;max-height:180px;overflow:auto}
 .lvbar{height:10px;background:var(--bd);border-radius:5px;overflow:hidden;margin:6px 0}.lvbar i{display:block;height:100%;background:var(--acc);transition:width .5s}</style>
+{% if forecast and forecast.available %}<p class="hint" style="margin:0 0 10px">🔮 {{ _("Vorhersage für einen Lauf: {0} ({1}).", forecast.text, forecast.based_on) }}</p>{% endif %}
 <div id="lvnone" class="msg info" hidden>Gerade läuft kein Lauf dieser Aufgabe. Die Grafik erscheint, sobald ein Lauf startet. <a href="/job/{{ job_id }}/log">Zum Log</a></div>
 <div class="lvgrid" id="lvmain">
 <div><div class="card lvc"><div class="lab">Daten <small id="lv_bt"></small></div><svg id="cb" viewBox="0 0 600 190" preserveAspectRatio="none"></svg></div>
