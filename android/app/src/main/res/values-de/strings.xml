@@ -58,4 +58,11 @@
     <string name="n_login_title">Benachrichtigungen pausiert</string>
     <string name="n_login_text">MirrorSync nimmt die Anmeldung der App nicht mehr an. Öffne die App und melde dich neu an, oder trage einen API-Key ein.</string>
     <string name="n_perm_text">Der API-Key oder dein Benutzer darf keine Aufgaben sehen.</string>
+    <string name="scan_qr">QR-Code scannen</string>
+    <string name="scan_info">In MirrorSync unter Mein Konto → App verbinden den dort gezeigten Code scannen.</string>
+    <string name="scan_prompt">QR-Code aus MirrorSync scannen (Mein Konto → App verbinden)</string>
+    <string name="qr_invalid">Das ist kein QR-Code von MirrorSync.</string>
+    <string name="link_title">Mit MirrorSync verbinden?</string>
+    <string name="link_text">Server: %1$s</string>
+    <string name="link_text_key">Server: %1$s\n\nDer Code enthält außerdem einen API-Key für Benachrichtigungen.</string>
 </resources>

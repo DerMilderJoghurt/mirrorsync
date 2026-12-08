@@ -196,12 +196,24 @@ def _remote_view(name):
             "raw": core.remote_raw_view(name),
             "visible_to": core.remote_vis_map().get(name, "all"),
             "start_dir": core.remote_start(name),
+            "tags": core.remote_tags(name), "note": core.remote_note(name),
             "pending_question": _question(q)}
 
 
 VIS_PROP = {"description": "\"all\" (alle mit Recht) oder Liste aus user:<Name> und group:<Gruppen-ID>; Admins sehen immer alles"}
+TAGS_PROP = {"description": "Tags als Liste oder kommagetrennter Text, z. B. [\"Familie\", \"Fotos\"]; Farben mit update_tag_colors"}
+NOTE_PROP = {"type": "string", "description": "Notiz zum Speicherort (bis 2000 Zeichen, keine Passwörter), steht im Notfallblatt"}
 START_PROP = {"type": "string", "description": "optionales Startverzeichnis ohne Speicherort-Namen, z. B. share oder volume1/daten; "
               "dort beginnen Durchsuchen und Datei-Browser. Leer = oberste Ebene. Ändert keine Aufgaben."}
+
+
+def _tags_note(form, a):
+    """Tags und Notiz eines Speicherorts (seit 1.62.0) ins Formular; fehlen sie, bleibt der bisherige Wert."""
+    if a.get("tags") is not None:
+        t = a["tags"]
+        form["rtags"] = ", ".join(str(x) for x in t) if isinstance(t, list) else str(t)
+    if a.get("note") is not None:
+        form["rnote"] = str(a["note"])
 
 
 def _vis_form(form, v):
@@ -261,13 +273,14 @@ def _remote_result(r, name):
 @action("create_remote", "POST", "/remotes", "remotes.create", "Speicherorte",
         "Speicherort anlegen. options = rclone-Optionen, z. B. {host, user, pass}. Passwörter werden verschleiert gespeichert.",
         {"name": S(STR), "type": S(STR, "z. B. smb, sftp, webdav, s3, drive"), "options": {"type": "object"}, "visible_to": VIS_PROP,
-         "start_dir": START_PROP},
+         "start_dir": START_PROP, "tags": TAGS_PROP, "note": NOTE_PROP},
         ["name", "type"])
 def a_create_remote(a):
-    _check_keys(a, ("name", "type", "options", "visible_to", "start_dir"))
+    _check_keys(a, ("name", "type", "options", "visible_to", "start_dir", "tags", "note"))
     form = _vis_form({"name": a.get("name", ""), "type": a.get("type", "")}, a.get("visible_to"))
     if a.get("start_dir") is not None:
         form["start_dir"] = str(a["start_dir"])
+    _tags_note(form, a)
     for k, v in (a.get("options") or {}).items():
         form[f"opt_{k}"] = "true" if v is True else "false" if v is False else str(v)
     return _remote_result(gui("POST", "/remotes/new", form=form), a.get("name", ""))
@@ -278,13 +291,13 @@ def a_create_remote(a):
         "wird das Protokoll gewechselt (z. B. smb → sftp): Der Speicherort wird mit dem neuen Typ neu eingerichtet, dafür "
         "alle nötigen options inklusive Passwort angeben. Schlägt das fehl, bleibt der alte Stand erhalten.",
         {"name": S(STR), "type": S(STR, "neues Protokoll (optional)"), "options": {"type": "object"}, "visible_to": VIS_PROP,
-         "start_dir": START_PROP,
+         "start_dir": START_PROP, "tags": TAGS_PROP, "note": NOTE_PROP,
          "new_name": S(STR, "umbenennen; Aufgaben, die den Speicherort verwenden, werden mit umgestellt"),
          "clear": {"type": "array", "items": {"type": "string"}, "description": "Optionen ganz entfernen (auch Passwörter), dann gilt der Standard"},
          "raw": S(STR, "alle Einträge als Text 'schluessel = wert' je Zeile (wie raw aus get_remote); ersetzt die Optionen komplett, •••••• behält ein gespeichertes Passwort")},
         ["name"])
 def a_update_remote(a):
-    _check_keys(a, ("name", "type", "options", "visible_to", "start_dir", "new_name", "clear", "raw"))
+    _check_keys(a, ("name", "type", "options", "visible_to", "start_dir", "new_name", "clear", "raw", "tags", "note"))
     name = a["name"]
     _remote_view(name)
     form = {f"opt_{k}": ("true" if v is True else "false" if v is False else str(v)) for k, v in (a.get("options") or {}).items()}
@@ -300,6 +313,7 @@ def a_update_remote(a):
             form.setdefault(f"opt_{k}", "")
     if a.get("start_dir") is not None:
         form["start_dir"] = str(a["start_dir"])
+    _tags_note(form, a)
     if a.get("raw") is not None:
         form["raw_conf"] = str(a["raw"])
         form["raw_orig"] = core.remote_raw_view(name)

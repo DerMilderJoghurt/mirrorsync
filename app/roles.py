@@ -24,6 +24,8 @@ PERM_GROUPS = [
         ("jobs.scripts", "Skripte vor/nach dem Lauf, Snapshots und Wake-on-LAN einrichten (führt Befehle im Container oder per SSH aus)"),
         ("jobs.encrypt", "Verschlüsselung des Ziels einrichten oder ausschalten"),
         ("jobs.groups", "Aufgaben-Gruppen anlegen, bearbeiten und löschen (starten braucht „starten und stoppen“)"),
+        ("jobs.tags", "Farben der Tags festlegen (gelten für Aufgaben und Speicherorte)"),
+        ("jobs.emergency", "Notfallblatt (PDF) herunterladen: enthält Adressen, Benutzernamen und Pfade der Speicherorte, keine Passwörter"),
     ]),
     ("Speicherorte", [
         ("remotes.view", "ansehen"),
@@ -75,7 +77,7 @@ IMPLIES = {
     "jobs.create": ["jobs.view"], "jobs.edit": ["jobs.view"], "jobs.delete": ["jobs.view"],
     "jobs.run": ["jobs.view"], "jobs.dryrun": ["jobs.view"], "jobs.logs": ["jobs.view"],
     "jobs.notify": ["jobs.view"], "jobs.preview": ["jobs.view"], "jobs.advanced": ["jobs.view"], "jobs.twoway": ["jobs.view"],
-    "jobs.approve": ["jobs.view", "jobs.logs"], "jobs.restore": ["jobs.view"], "jobs.scripts": ["jobs.view"], "jobs.encrypt": ["jobs.view"], "jobs.groups": ["jobs.view"],
+    "jobs.approve": ["jobs.view", "jobs.logs"], "jobs.restore": ["jobs.view"], "jobs.scripts": ["jobs.view"], "jobs.encrypt": ["jobs.view"], "jobs.groups": ["jobs.view"], "jobs.tags": ["jobs.view"], "jobs.emergency": ["jobs.view", "remotes.view"],
     "remotes.test": ["remotes.view"], "remotes.browse": ["remotes.view"], "remotes.create": ["remotes.view"],
     "remotes.edit": ["remotes.view"], "remotes.delete": ["remotes.view"],
     "files.edit": ["files.view"], "files.delete": ["files.view"], "files.share": ["files.view"],
@@ -88,7 +90,7 @@ DEFAULT_ROLES = {
     "operator": {"name": "Operator", "description": "Aufgaben anlegen, bearbeiten, starten; Speicherorte ansehen und testen",
                  "perms": ["jobs.view", "jobs.create", "jobs.edit", "jobs.delete", "jobs.run", "jobs.dryrun", "jobs.preview",
                            "jobs.logs", "jobs.notify", "jobs.advanced", "jobs.twoway", "jobs.approve", "jobs.restore", "remotes.view", "remotes.test",
-                           "remotes.browse", "local.paths", "system.maintenance", "jobs.groups"],
+                           "remotes.browse", "local.paths", "system.maintenance", "jobs.groups", "jobs.tags", "jobs.emergency"],
                  "jobs": "all", "remotes": "all", "builtin": True},
     "viewer": {"name": "Nur lesen", "description": "Aufgaben, Status und Logs ansehen",
                "perms": ["jobs.view", "jobs.logs", "remotes.view"], "jobs": "all", "remotes": "all", "builtin": True},
@@ -153,6 +155,10 @@ class RoleStore:
             if op and op.get("builtin") and not self.db.meta("roles_1_59"):   # neues Recht 1.59.0 fuer die Vorlage Operator
                 op["perms"] = normalize(list(op.get("perms", [])) + ["jobs.groups"])
                 self.db.set_meta("roles_1_59", "1")
+                changed = True
+            if op and op.get("builtin") and not self.db.meta("roles_1_62"):   # neue Rechte 1.62.0 fuer die Vorlage Operator
+                op["perms"] = normalize(list(op.get("perms", [])) + ["jobs.tags", "jobs.emergency"])
+                self.db.set_meta("roles_1_62", "1")
                 changed = True
             if data["admin"].get("perms") != ALL_PERMS:
                 data["admin"].update(perms=list(ALL_PERMS), jobs="all", remotes="all", locked=True)

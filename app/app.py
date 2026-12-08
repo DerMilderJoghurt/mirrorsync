@@ -3387,6 +3387,25 @@ def remote_start(name):
     return remote_start_map().get(name, "")
 
 
+def remote_meta_of(name):
+    m = DB.get_map("remote_meta").get(name) if name else None
+    return m if isinstance(m, dict) else {}
+
+
+def remote_tags(name):
+    """Tags eines Speicherorts (seit 1.62.0)."""
+    return job_tags({"tags": remote_meta_of(name).get("tags") or []})
+
+
+def remote_note(name):
+    return str(remote_meta_of(name).get("note") or "")
+
+
+def remote_tags_map():
+    return {k: job_tags({"tags": v.get("tags") or []}) for k, v in DB.get_map("remote_meta").items()
+            if isinstance(v, dict) and v.get("tags")}
+
+
 def remote_base(name, typ, start=True):
     """rclone-Pfad, bei dem Ordner-Browser fuer diesen Speicherort beginnen (mit Startverzeichnis, falls gesetzt)."""
     base = name + (":/" if typ in ABS_ROOT_TYPES else ":")
@@ -5246,6 +5265,9 @@ def apply_job_form(f, job, old, job_id, jobs, api=False):
     job["tags"] = job_tags({"tags": f.get("tags", "")})
     job["priority"] = f.get("priority") if f.get("priority") in PRIORITIES else "normal"
     job["note"] = str(f.get("note", "") or "").replace("\r\n", "\n").strip()[:4000]
+    # Seit 1.62.0: Hinweis „Das ist zu beachten“ (gelb in Log und Formular, optional vor dem Start von Hand bestaetigen)
+    job["caution"] = str(f.get("caution", "") or "").replace("\r\n", "\n").strip()[:2000]
+    job["caution_confirm"] = bool(job["caution"]) and "caution_confirm" in f
     win_err = None
     if "window_on" in f:
         job["window"], win_err = timewin.clean({
@@ -6480,10 +6502,19 @@ def render_remotes(msg=None, err=None):
     except ValueError:
         dump = {}
     starts = remote_start_map()
+    meta = DB.get_map("remote_meta")
     rows = [dict(r, oauth=r["type"] in oauth, no_token=r["type"] in oauth and not dump.get(r["name"], {}).get("token"),
-                 start_dir=starts.get(r["name"], ""))
+                 start_dir=starts.get(r["name"], ""), tags=remote_tags(r["name"]),
+                 note=str((meta.get(r["name"]) or {}).get("note") or "") if isinstance(meta.get(r["name"]), dict) else "")
             for r in list_remotes() if g.access.remote_ok(r["name"])]
-    return render_template("remotes.html", remotes=rows, msg=msg, err=err)
+    seen = {}
+    for r in rows:
+        for t_ in r["tags"]:
+            seen.setdefault(t_.lower(), t_)
+    rtag = (request.args.get("tag") or "").strip()
+    if rtag:
+        rows = [r for r in rows if rtag.lower() in [x.lower() for x in r["tags"]]]
+    return render_template("remotes.html", remotes=rows, msg=msg, err=err, rtags=sorted(seen.values(), key=str.lower), rtag=rtag)
 
 
 @app.post("/remotes/<name>/auth")
@@ -6620,6 +6651,9 @@ def edit_remote(name=None):
         start_dir, sd_err = norm_start_dir(f.get("start_dir")) if "start_dir" in f else (remote_start(name) if name else "", None)
         if not err and sd_err:
             err = sd_err
+        # Tags und Notiz (seit 1.62.0): fehlt das Feld (z. B. API ohne tags/note), bleibt der bisherige Wert
+        r_tags = job_tags({"tags": f.get("rtags", "")}) if "rtags" in f else (remote_tags(name) if name else [])
+        r_note = str(f.get("rnote") or "").replace("\r\n", "\n").strip()[:2000] if "rnote" in f else (remote_note(name) if name else "")
         if not err and not g.access.admin and not roles.visible(None if vis == "all" else vis, g.access.principals):
             err = "Mit dieser Auswahl unter „Sichtbar für“ würdest du den Speicherort selbst nicht mehr sehen."
         if err:
@@ -6646,6 +6680,12 @@ def edit_remote(name=None):
             m["start_dir"] = start_dir
         else:
             m.pop("start_dir", None)
+        old_tags, old_note = m.get("tags") or [], m.get("note") or ""
+        for key, val in (("tags", r_tags), ("note", r_note)):
+            if val:
+                m[key] = val
+            else:
+                m.pop(key, None)
         if m:
             meta[new_name] = m
         else:
@@ -6653,6 +6693,10 @@ def edit_remote(name=None):
         DB.put_map("remote_meta", meta)
         if start_dir != old_start:
             audit_add("remote", "Startverzeichnis geändert", new_name, detail="/" + start_dir)
+        if r_tags != old_tags:
+            audit_add("remote", "Tags geändert", new_name, detail=", ".join(r_tags) or "–")
+        if r_note != old_note:
+            audit_add("remote", "Notiz geändert", new_name)
         raw = f.get("raw_conf")
         if name and raw is not None and raw.replace("\r", "").strip() != (f.get("raw_orig") or "").replace("\r", "").strip():
             # Rohansicht geaendert: dieser Text gilt, die Felder oben werden nicht verwendet
@@ -10317,6 +10361,8 @@ import routes161  # noqa: E402
 routes161.register(app, sys.modules[__name__])
 import statuspage  # noqa: E402
 statuspage.register(app, sys.modules[__name__])
+import features162  # noqa: E402
+features162.register(app, sys.modules[__name__])
 app.jinja_env.globals.update(FAVS=lambda: routes161.favorites() if g.get("user") else [], FAV_ROWS=routes161.fav_rows, BELL_UNREAD=lambda: bell.unread_count(g.user, g.access) if g.get("user") else 0)
 import apiplus  # noqa: E402,F401  (registriert die neuen API-/MCP-Tools vor apigui.register)
 apigui.register(app, sys.modules[__name__])

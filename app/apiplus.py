@@ -428,3 +428,74 @@ def a_status_data(a):
 def a_run_forecast(a):
     j = _job(a)
     return dict(core().runforecast.run_forecast(j), ok=True, job_id=a["job_id"], name=j.get("name", a["job_id"]))
+
+
+# ================================================================= 1.62.0: Tags, Notfallblatt, App verbinden
+@action("list_tags", "GET", "/tags", "jobs.view", "Aufgaben",
+        "Alle Tags der sichtbaren Aufgaben und Speicherorte mit Farbe: tag, color (Farbname), auto (keine eigene Farbe), hex, "
+        "jobs (Namen), remotes (Namen). Farben: red, orange, amber, green, teal, blue, indigo, purple, pink, grey.", ro=True)
+def a_list_tags(a):
+    return {"tags": core().features162.tag_overview(), "palette": core().features162.PALETTE}
+
+
+@action("update_tag_colors", "PATCH", "/tags", "jobs.tags", "Aufgaben",
+        "Farben von Tags festlegen. colors = {Tag: Farbe}, Farbe aus red, orange, amber, green, teal, blue, indigo, purple, pink, "
+        "grey oder auto (automatische Farbe). Gilt für Aufgaben und Speicherorte. Tags selbst vergibt man mit update_job bzw. "
+        "update_remote (tags).",
+        {"colors": {"type": "object", "description": "z. B. {\"Familie\": \"pink\", \"Fotos\": \"auto\"}"}}, ["colors"])
+def a_update_tag_colors(a):
+    if not isinstance(a.get("colors"), dict):
+        raise ApiError(400, core().i18n.t("colors muss ein Objekt sein."))
+    err = core().features162.set_tag_colors(a["colors"], g.user)
+    if err:
+        raise ApiError(400, err)
+    return {"ok": True, "tags": core().features162.tag_overview()}
+
+
+@action("get_emergency_sheet", "GET", "/emergency-sheet", "jobs.emergency", "Aufgaben",
+        "Notfallblatt als PDF: Wiederherstellungs-Anleitung, um ohne MirrorSync an die Daten zu kommen (je Aufgabe: Art, Quelle, "
+        "Ziel, Zugriff per Explorer/Finder/SFTP/rclone, crypt- und restic-Befehle; je Speicherort: Protokoll, Adresse, Benutzer, "
+        "rclone-Befehl zum Neueinrichten). Enthält keine Passwörter. REST liefert die PDF-Datei, MCP pdf_base64 mit Dateiname.",
+        {"job_ids": {"description": "Liste von Aufgaben-IDs oder kommagetrennt; leer = alle sichtbaren"},
+         "all_remotes": S(BOOL, "auch Speicherorte ohne gewählte Aufgabe aufnehmen"),
+         "blanks": S(BOOL, "Leerzeilen für Passwörter und Notizen (Standard true)")}, ro=True)
+def a_emergency_sheet(a):
+    import base64
+    from flask import Response
+    c = core()
+    ids = c.features162.parse_job_ids(a.get("job_ids"))
+    if ids:
+        for jid in ids:
+            _job({"job_id": jid})
+    pdf = c.features162.emergency_pdf(ids, all_remotes=_bool(a.get("all_remotes", False)), blanks=_bool(a.get("blanks", True)))
+    c.audit_add("job", "Notfallblatt erstellt", ", ".join(sorted(ids)) if ids else c.i18n.t("alle Aufgaben"))
+    name = c.features162.emergency_filename()
+    if a.get("_mcp"):
+        return {"filename": name, "size": len(pdf), "pdf_base64": base64.b64encode(pdf).decode()}
+    return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@action("get_app_connect", "POST", "/app-connect", None, "System",
+        "QR-Code zum Verbinden der Android-App: link (mirrorsync://connect?url=…[&key=…]) und qr_svg. url = Adresse, unter der "
+        "das Handy MirrorSync erreicht (Standard: öffentliche Adresse bzw. die aufgerufene). with_key=true legt einen neuen API-Key "
+        "für die Benachrichtigungen der App an (Recht system.api, role Standard viewer) und steckt ihn in den Link; er wird nur "
+        "einmal ausgegeben.",
+        {"url": S(STR), "with_key": S(BOOL), "role": S(STR, "Rolle des neuen Keys, Standard viewer (Nur lesen)")})
+def a_app_connect(a):
+    import re as _re
+    c = core()
+    f = c.features162
+    url = str(a.get("url") or f.server_url()).strip().rstrip("/")
+    if not _re.match(r"^https?://[^\s/]+", url):
+        raise ApiError(400, c.i18n.t("Adresse ungültig. Beispiel: https://sync.example.com oder http://192.168.1.10:8080"))
+    token = None
+    if _bool(a.get("with_key", False)):
+        need("system.api")
+        token, err = f.create_app_key(a.get("role") or "viewer", g.user)
+        if err:
+            raise ApiError(400, err)
+    link = f.app_link(url, token or "")
+    out = {"ok": True, "url": url, "link": link, "qr_svg": f.qr_svg(link), "with_key": bool(token)}
+    if token:
+        out["key"] = token
+    return out

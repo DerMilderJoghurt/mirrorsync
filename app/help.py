@@ -280,8 +280,11 @@ SECTIONS = [
          "Beenden. Oben erscheint ein Hinweis mit **Beenden**. Von Hand starten geht weiter, laufende Läufe laufen zu Ende. "
          "Recht `system.maintenance`."),
         ("Tags und Notizen",
-         "Im Reiter **Grundlagen** bekommt jede Aufgabe Tags (z. B. „Fotos, NAS“) und eine Notiz. Über der Übersicht "
-         "filtern die Tag-Knöpfe die Liste, die Notiz steht in der Übersicht und im Log der Aufgabe."),
+         "Im Reiter **Grundlagen** bekommt jede Aufgabe Tags (z. B. „Fotos, NAS“), eine **Notiz** (wofür die Aufgabe da ist) "
+         "und den Hinweis **⚠️ Das ist zu beachten**. Über der Übersicht filtern die Tag-Knöpfe die Liste. Die Notiz steht in der "
+         "Übersicht (📝), im Log und im Notfallblatt. Der Hinweis erscheint gelb im Log und oben im Formular, als ⚠️ in der "
+         "Übersicht und im Notfallblatt; mit **Vor jedem Start von Hand bestätigen** fragt MirrorSync beim Klick auf Start nach. "
+         "Zeitpläne und die API starten ohne Nachfrage."),
         ("Papierkorb durchsuchen",
          "Mit Versionierung: gelöschte und überschriebene Dateien nach Name suchen, herunterladen oder in Quelle oder "
          "Ziel zurückholen. Recht `jobs.restore`."),
@@ -546,6 +549,28 @@ SECTIONS = [
         ("Datei-Browser im Formular",
          "**Durchsuchen** bei Quelle, Ziel und Ausschlüssen öffnet ein Seitenpanel mit Größe, Datum, Sortierung und "
          "Suche. Recht `remotes.browse`."),
+    ]),
+    ("v162", "🆘", "Notfallblatt, Tag-Farben und App per QR-Code", "/emergency", [
+        ("Notfallblatt (Wiederherstellung ohne MirrorSync)",
+         "Unter Einstellungen → System → **🆘 Notfallblatt** (oder im Log einer Aufgabe) entsteht ein PDF, mit dem man auch ohne "
+         "MirrorSync an die Daten kommt: je Aufgabe Art (Spiegeln, Zwei-Wege, verschlüsselt, restic), Notiz und Hinweis, Quelle, Ziel, "
+         "letzter erfolgreicher Lauf und die Schritte zum Zugriff mit Explorer/Finder, SFTP-Programm (WinSCP, FileZilla), rclone "
+         "oder restic. Bei verschlüsselten Zielen stehen die rclone-crypt-Befehle drin, bei restic die Befehle für snapshots und "
+         "restore. Je Speicherort: Protokoll, Adresse, Benutzer, Notiz und ein rclone-Befehl zum Neueinrichten. **Passwörter stehen "
+         "nicht im Blatt**, nur Leerzeilen zum Eintragen von Hand. Ausdrucken und sicher aufbewahren. Recht `jobs.emergency`."),
+        ("Notiz und Tags für Speicherorte",
+         "Beim Bearbeiten eines Speicherorts gibt es den Bereich **Tags und Notiz**. Die Notiz (z. B. wo das Gerät steht, wer es "
+         "betreut) erscheint in der Liste (📝) und im Notfallblatt. Mit Tags lässt sich die Liste der Speicherorte filtern."),
+        ("Tag-Farben",
+         "Jeder Tag hat eine Farbe, die überall gleich ist: Aufgabenliste, Speicherorte und Filter. Ohne eigene Wahl bekommt ein Tag "
+         "automatisch eine feste Farbe. Eigene Farben unter Einstellungen → System → **🏷 Tags und Farben** (oder 🎨 neben den "
+         "Tag-Filtern). Recht `jobs.tags`. API/MCP: `list_tags`, `update_tag_colors`."),
+        ("Android-App per QR-Code verbinden",
+         "Unter **Mein Konto → 📱 App verbinden** zeigt MirrorSync einen QR-Code mit der Adresse. In der App **QR-Code scannen** "
+         "antippen (beim ersten Start oder unter Server und Benachrichtigungen) oder den Code mit der Kamera-App scannen und den Link "
+         "öffnen. Wer API-Keys verwalten darf (`system.api`), kann einen QR-Code mit einem neuen API-Schlüssel für die "
+         "Benachrichtigungen erzeugen (Rolle z. B. Nur lesen); der Schlüssel wird nur einmal angezeigt. Ab App-Version 1.62.0. "
+         "API/MCP: `get_app_connect`."),
     ]),
     ("api", "🔌", "API anbinden", "/settings/api", [
         ("1. API-Key anlegen",

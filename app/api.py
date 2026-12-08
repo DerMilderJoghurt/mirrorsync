@@ -308,7 +308,7 @@ BOOL_FIELDS = ("enabled", "dry_run", "versioning", "checksum", "delete_excluded"
                "notify_webhook", "notify_smtp", "notify_telegram", "notify_apprise", "nosync", "snapshot_sudo", "wol_sleep",
                "encrypt", "encrypt_dirnames", "encrypt_ack", "restore_folder_all", "dests_parallel",
                "versions_gfs", "selfheal_off", "cond_reachable", "dest_lock_skip", "end_sudo",
-               "rsync_inplace", "rsync_compress", "rsync_perms", "rsync_checked", "restic_one_fs")
+               "rsync_inplace", "rsync_compress", "rsync_perms", "rsync_checked", "restic_one_fs", "caution_confirm")
 TEXT_FIELDS = ("name", "source", "dest", "schedule", "max_delete", "extra_flags", "excludes", "selection", "trigger",
                "after_job", "after_when", "paused_until", "pause_chain", "live_interval", "live_full", "live_mode", "direction", "bisync_conflict", "bisync_max_delete", "bw_mode", "versions_keep", "versions_days",
                "notify_mode", "notify_when", "notify_webhook_url", "notify_smtp_to", "notify_telegram_chat_id",
@@ -318,7 +318,7 @@ TEXT_FIELDS = ("name", "source", "dest", "schedule", "max_delete", "extra_flags"
                "snapshot", "snapshot_host", "snapshot_target", "snapshot_dir", "snapshot_cmd", "snapshot_keep",
                "wol_mac", "wol_broadcast", "wol_port", "wol_wait", "wol_check", "wol_sleep_cmd", "wol_sleep_host",
                "encrypt_names", "encrypt_password", "encrypt_password_confirm", "encrypt_password2",
-               "track_renames", "min_size", "max_size", "extra_dests", "tags", "priority", "note",
+               "track_renames", "min_size", "max_size", "extra_dests", "tags", "priority", "note", "caution",
                "restore_every", "restore_time", "restore_weekday", "restore_monthday", "restore_month", "restore_scope", "restore_path",
                "restore_notify", "usage_track",
                "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly", "cond_net", "cond_net_value", "cond_retry", "cond_max_wait",
@@ -611,7 +611,9 @@ def op_log(jid, run_id=None, flt="all", q="", max_lines=500):
 def op_remotes():
     need("remotes.view")
     vis, starts = core.remote_vis_map(), core.remote_start_map()
-    return [dict(r, visible_to=vis.get(r["name"], "all"), start_dir=starts.get(r["name"], ""))
+    tags = core.remote_tags_map()
+    return [dict(r, visible_to=vis.get(r["name"], "all"), start_dir=starts.get(r["name"], ""), tags=tags.get(r["name"], []),
+                 note=core.remote_note(r["name"]))
             for r in core.list_remotes() if g.access.remote_ok(r["name"])]
 
 
@@ -797,6 +799,8 @@ def mcp_handle(msg):
                 "Aufgaben-Gruppen mit list_job_groups und run_job_group, nur fehlgeschlagene Ziele neu starten mit run_job_targets, "
                 "Lösch-Vorschau mit preview_deletions, Speicherverlauf mit get_storage_history, Start-Webhooks mit create_webhook, "
                 "Telegram- und Discord-Bot mit update_bot.") + " " + core.i18n.translate(
+                "Notfallblatt (Wiederherstellung ohne MirrorSync, PDF) mit get_emergency_sheet, Tag-Farben mit list_tags und "
+                "update_tag_colors, QR-Code für die Android-App mit get_app_connect.") + " " + core.i18n.translate(
                 "Weitere MirrorSync-Instanzen (Umgebungen) mit list_environments, REST-Aufrufe dorthin mit call_environment "
                 "(offline werden Änderungen vorgemerkt), ausstehende Änderungen mit sync_environment übertragen. Verhalten beim "
                 "Programmstart mit get_startup_check und update_startup_check.") + " " + core.i18n.translate(
@@ -938,7 +942,9 @@ def openapi():
                 "usage_track": {"type": "string", "enum": ["off", "run", "daily", "weekly"], "description": "Speicherverbrauch der Ziele messen (für den Verlauf): nach jedem erfolgreichen Lauf, täglich, wöchentlich"},
                 "tags": {"description": "Tags als Liste oder kommagetrennter Text, z. B. [\"Fotos\", \"NAS\"]; in der Übersicht filterbar"},
                 "priority": {"type": "string", "enum": ["high", "normal", "low"], "description": "Reihenfolge in der Warteschlange, wenn die Zahl gleichzeitiger Läufe begrenzt ist"},
-                "note": {"type": "string", "description": "Notiz zur Aufgabe (bis 4000 Zeichen)"},
+                "note": {"type": "string", "description": "Notiz zur Aufgabe: wofür sie da ist (bis 4000 Zeichen)"},
+                "caution": {"type": "string", "description": "Hinweis „Das ist zu beachten“ (bis 2000 Zeichen), gelb im Log und im Formular, im Notfallblatt"},
+                "caution_confirm": {"type": "boolean", "description": "Hinweis vor jedem Start von Hand bestätigen lassen (nur mit caution)"},
                 "versions_keep": {"type": "string", "description": "bei versioning: so viele Stände behalten (leer = alle)"},
                 "versions_days": {"type": "string", "description": "bei versioning: Stände älter als so viele Tage entfernen (leer = unbegrenzt)"},
                 "visible_to": {"description": "\"all\" (alle mit Recht) oder Liste aus user:<Name> und group:<Gruppen-ID>; Admins und Besitzer sehen die Aufgabe immer"},

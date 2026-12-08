@@ -64,4 +64,11 @@
     <string name="n_login_title">Notifications paused</string>
     <string name="n_login_text">MirrorSync no longer accepts the login of the app. Open the app and log in again, or enter an API key.</string>
     <string name="n_perm_text">The API key or your user may not view tasks.</string>
+    <string name="scan_qr">Scan QR code</string>
+    <string name="scan_info">In MirrorSync open My account → Connect app and scan the code shown there.</string>
+    <string name="scan_prompt">Scan the QR code from MirrorSync (My account → Connect app)</string>
+    <string name="qr_invalid">This is not a MirrorSync QR code.</string>
+    <string name="link_title">Connect to MirrorSync?</string>
+    <string name="link_text">Server: %1$s</string>
+    <string name="link_text_key">Server: %1$s\n\nThe code also contains an API key for notifications.</string>
 </resources>

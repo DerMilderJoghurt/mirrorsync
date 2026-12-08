@@ -34,19 +34,22 @@ PAGES = {
     "bot": ("Telegram- und Discord-Bot", "/settings/bot", "system.bot", "🤖"),
     "environments": ("Umgebungen", "/settings/environments", "envs.view", "🌐"),
     "windows": ("Windows", "/settings/windows", "system.settings", "🪟"),
+    "tags": ("Tags und Farben", "/settings/tags", "jobs.tags", "🏷"),
+    "emergency": ("Notfallblatt", "/emergency", "jobs.emergency", "🆘"),
     "account": ("Mein Konto", "/account", None, "🪪"),
+    "app": ("App verbinden", "/account/app", None, "📱"),
     "help": ("Hilfe", "/help", None, "❓"),
 }
 
 GROUPS = [
     ("Benutzer & Rechte", ["users", "roles", "groups"]),
     ("Sicherheit", ["security", "access", "api"]),
-    ("System", ["general", "notify", "backup"]),
+    ("System", ["general", "notify", "backup", "tags", "emergency"]),
     ("Wartung", ["automation", "maintenance", "updates", "restart", "logs"]),
     ("Monitoring", ["monitoring", "statuspage"]),
     ("Integrationen", ["mqtt", "webhooks", "bot"]),
     ("Netzwerk", ["network", "environments", "windows"]),
-    ("Persönlich", ["account", "help"]),
+    ("Persönlich", ["account", "app", "help"]),
 ]
 
 # Suchindex: (Bezeichnung, Seite, Anker, Stichwoerter). Der Anker ist die id des Bereichs auf der Seite.
@@ -77,6 +80,9 @@ INDEX = [
     ("Neustart des Containers", "restart", "restart", "neu starten Zeitplan Docker"),
     ("Überwachung (Health, Prometheus)", "monitoring", "monitor", "Uptime Kuma Home Assistant Grafana metrics health"),
     ("Datenvolumen pro Monat", "monitoring", "volume", "Limit GB Traffic Warnschwelle"),
+    ("Tag-Farben", "tags", "tags", "Tags Farbe Schlagwort Filter Familie Fotos farbig Kategorie"),
+    ("Notfallblatt (Wiederherstellung ohne MirrorSync)", "emergency", "", "Notfall PDF Anleitung Wiederherstellung Ausfall drucken Passwort Tresor rclone restic crypt"),
+    ("App per QR-Code verbinden", "app", "", "Android Handy Smartphone QR Code scannen App einrichten API-Schlüssel Benachrichtigungen"),
     ("Statusseite ohne Login", "statuspage", "status", "Dashboard Kiosk Tablet Home Assistant iframe Webseite Karte Ampel öffentlich Link Token"),
     ("Statusseite in Home Assistant einbetten", "statuspage", "embed", "iframe Webseiten-Karte Dashboard frame_ancestors"),
     ("Logs aufbewahren", "logs", "logs", "Läufe behalten Audit-Log Tage Wochen Monate"),

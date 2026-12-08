@@ -3,6 +3,47 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.62.0 – 2026-12-08
+**Emergency sheet, “Please note”, coloured tags and app via QR code**
+
+Jobs and storage
+- **Job notes extended:** besides the **note** (what the job is for) there is now the hint **⚠️ Please note** (e.g.
+  “switch on the target drive first”). It is shown in yellow in the log and at the top of the form, as ⚠️ in the job list
+  and on the emergency sheet. Optionally **confirm before every manual start**: clicking Start shows the hint and asks
+  (schedules and the API start without asking).
+- **Tags and note for storage locations:** new section when editing a storage location. The storage list shows tags and
+  note (📝) and can be filtered by tag.
+- **Coloured tags:** every tag has the same colour everywhere (job list, storage, filters). Without a choice it
+  automatically gets a fixed colour; set your own under Settings → System → **🏷 Tags and colours** or via 🎨 next to the
+  tag filters. Ten colours, shared by jobs and storage locations.
+
+Emergency sheet
+- **🆘 Emergency sheet (PDF):** a recovery guide to get to the data without MirrorSync. Under Settings → System →
+  Emergency sheet (choose jobs) or in the log of a job (only that job).
+- Per job: type (mirror, two-way, encrypted, rsync, restic), note and hint, source, target, additional targets, last
+  successful run and the steps to access it: Windows Explorer (`\\server\share`), macOS Finder, SFTP program (WinSCP,
+  FileZilla, Cyberduck), WebDAV address or rclone (`rclone copy … -P`). For encrypted targets the ready-made rclone crypt
+  commands, for restic `snapshots`, `restore` and `mount`, with versioning the `.versions` folder.
+- Per storage location: protocol, address, port, user, start directory, note and an `rclone config create` command to
+  set it up again.
+- **No passwords on the sheet**, only blank lines to fill in by hand (can be turned off). Creating it is logged in the
+  audit log.
+
+App via QR code
+- New page **My account → 📱 Connect app** with a QR code (`mirrorsync://connect?url=…`). The Android app now has
+  **Scan QR code** (on first start and under Server and notifications) and also opens such links from the camera app. It
+  asks before connecting.
+- With permission `system.api` you can create a QR code with a **new API key** for notifications (role selectable,
+  default Read only). It is shown only once.
+
+Permissions, API, MCP
+- New permissions `jobs.tags` (set tag colours) and `jobs.emergency` (download the emergency sheet); the Operator
+  template gets both.
+- API and MCP: `list_tags`, `update_tag_colors`, `get_emergency_sheet` (PDF or base64), `get_app_connect`.
+  `create_job`/`update_job` know `caution` and `caution_confirm`, `get_remote`/`list_remotes`/`create_remote`/
+  `update_remote` know `tags` and `note`.
+- Help entries, settings search and translations (de, es, fr, it).
+
 ## 1.61.4 – 2026-12-08
 **Status page without login and run forecast**
 

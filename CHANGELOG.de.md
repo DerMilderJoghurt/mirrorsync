@@ -3,6 +3,47 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.62.0 – 2026-12-08
+**Notfallblatt, „Das ist zu beachten“, farbige Tags und App per QR-Code**
+
+Aufgaben und Speicherorte
+- **Notizen pro Aufgabe ausgebaut:** Neben der **Notiz** (wofür die Aufgabe da ist) gibt es jetzt den Hinweis
+  **⚠️ Das ist zu beachten** (z. B. „Ziel-Laufwerk vorher einschalten“). Er steht gelb im Log und oben im Formular, als ⚠️
+  in der Aufgabenliste und im Notfallblatt. Wahlweise **vor jedem Start von Hand bestätigen**: Ein Klick auf Start zeigt
+  den Hinweis und fragt nach (Zeitpläne und API starten ohne Nachfrage).
+- **Tags und Notiz für Speicherorte:** neuer Bereich beim Bearbeiten eines Speicherorts. Die Liste der Speicherorte zeigt
+  Tags und Notiz (📝) und lässt sich nach Tags filtern.
+- **Farbige Tags:** Jeder Tag hat überall dieselbe Farbe (Aufgabenliste, Speicherorte, Filter). Ohne eigene Wahl bekommt
+  er automatisch eine feste Farbe; eigene Farben unter Einstellungen → System → **🏷 Tags und Farben** oder über 🎨 neben
+  den Tag-Filtern. Zehn Farben, gelten für Aufgaben und Speicherorte gemeinsam.
+
+Notfallblatt
+- **🆘 Notfallblatt (PDF):** Wiederherstellungs-Anleitung, um ohne MirrorSync an die Daten zu kommen. Unter Einstellungen →
+  System → Notfallblatt (Aufgaben wählen) oder im Log einer Aufgabe (nur diese Aufgabe).
+- Je Aufgabe: Art (Spiegeln, Zwei-Wege, verschlüsselt, rsync, restic), Notiz und Hinweis, Quelle, Ziel, weitere Ziele,
+  letzter erfolgreicher Lauf und die Schritte zum Zugriff: Windows-Explorer (`\\server\freigabe`), macOS Finder,
+  SFTP-Programm (WinSCP, FileZilla, Cyberduck), WebDAV-Adresse oder rclone (`rclone copy … -P`). Bei verschlüsselten
+  Zielen die fertigen rclone-crypt-Befehle, bei restic `snapshots`, `restore` und `mount`, bei Versionierung der Ordner
+  `.versions`.
+- Je Speicherort: Protokoll, Adresse, Port, Benutzer, Startverzeichnis, Notiz und ein `rclone config create`-Befehl
+  zum Neueinrichten.
+- **Keine Passwörter im Blatt**, nur Leerzeilen zum Eintragen von Hand (abschaltbar). Erstellen steht im Audit-Log.
+
+App per QR-Code
+- Neue Seite **Mein Konto → 📱 App verbinden** mit QR-Code (`mirrorsync://connect?url=…`). Die Android-App hat jetzt
+  **QR-Code scannen** (beim ersten Start und unter Server und Benachrichtigungen) und öffnet solche Links auch aus der
+  Kamera-App. Vor dem Verbinden fragt sie nach.
+- Mit Recht `system.api` lässt sich ein QR-Code mit einem **neuen API-Schlüssel** für die Benachrichtigungen erzeugen
+  (Rolle wählbar, Standard Nur lesen). Er wird nur einmal angezeigt.
+
+Rechte, API, MCP
+- Neue Rechte `jobs.tags` (Tag-Farben festlegen) und `jobs.emergency` (Notfallblatt herunterladen); die Vorlage
+  Operator bekommt beide.
+- API und MCP: `list_tags`, `update_tag_colors`, `get_emergency_sheet` (PDF bzw. base64), `get_app_connect`.
+  `create_job`/`update_job` kennen `caution` und `caution_confirm`, `get_remote`/`list_remotes`/`create_remote`/
+  `update_remote` kennen `tags` und `note`.
+- Hilfe-Einträge, Einstellungs-Suche und Übersetzungen (en, es, fr, it).
+
 ## 1.61.4 – 2026-12-08
 **Statusseite ohne Login und Lauf-Vorhersage**
 

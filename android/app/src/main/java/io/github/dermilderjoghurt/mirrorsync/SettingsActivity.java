@@ -2,9 +2,11 @@ package io.github.dermilderjoghurt.mirrorsync;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -17,9 +19,13 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.zxing.integration.android.IntentIntegrator;
+import com.google.zxing.integration.android.IntentResult;
+
 import org.json.JSONObject;
 
-/** First start: enter the server address. Later: change the address and the notification settings. */
+/** First start: enter the server address or scan the QR code from MirrorSync (My account → Connect app).
+ *  Later: change the address and the notification settings. Also opened by links mirrorsync://connect?url=…&key=…. */
 public class SettingsActivity extends Activity {
     private EditText url;
     private EditText apiKey;
@@ -72,6 +78,8 @@ public class SettingsActivity extends Activity {
         findViewById(R.id.connect).setVisibility(firstRun ? View.VISIBLE : View.GONE);
         findViewById(R.id.save).setVisibility(firstRun ? View.GONE : View.VISIBLE);
         connect.setOnClickListener(v -> check());
+        findViewById(R.id.scan).setOnClickListener(v -> scan());
+        if (savedInstanceState == null) handleLink(getIntent() == null ? null : getIntent().getData());
         url.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_GO) {
                 check();
@@ -79,6 +87,74 @@ public class SettingsActivity extends Activity {
             }
             return false;
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLink(intent == null ? null : intent.getData());
+    }
+
+    /** Opens the QR code scanner (zxing-android-embedded). The result arrives in onActivityResult. */
+    private void scan() {
+        new IntentIntegrator(this)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt(getString(R.string.scan_prompt))
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+                .initiateScan();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        IntentResult r = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
+        if (r == null) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        if (r.getContents() == null) return;   // cancelled
+        String text = r.getContents().trim();
+        Uri u = Uri.parse(text);
+        if ("mirrorsync".equalsIgnoreCase(u.getScheme())) {
+            handleLink(u);
+        } else if (text.matches("(?i)^https?://\\S+$")) {
+            confirmConnect(Prefs.normalize(text), "");   // plain address, e.g. from another QR generator
+        } else {
+            showStatus(getString(R.string.qr_invalid), false);
+        }
+    }
+
+    /** mirrorsync://connect?url=…&key=… from the QR code or a link: ask, then fill in and connect. */
+    private void handleLink(Uri link) {
+        if (link == null || !"mirrorsync".equalsIgnoreCase(link.getScheme())) return;
+        String u = Prefs.normalize(link.getQueryParameter("url"));
+        String key = link.getQueryParameter("key");
+        if (u.isEmpty() || !"connect".equalsIgnoreCase(link.getHost())) {
+            showStatus(getString(R.string.qr_invalid), false);
+            return;
+        }
+        confirmConnect(u, key == null ? "" : key.trim());
+    }
+
+    /** A link can come from any app or web page, so the user confirms the address before it is used. */
+    private void confirmConnect(String u, String key) {
+        if (u.isEmpty()) {
+            showStatus(getString(R.string.qr_invalid), false);
+            return;
+        }
+        boolean withKey = key.startsWith("msk_");
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.link_title)
+                .setMessage(withKey ? getString(R.string.link_text_key, u) : getString(R.string.link_text, u))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.connect, (d, w) -> {
+                    url.setText(u);
+                    if (withKey) apiKey.setText(key);
+                    failedUrl = null;
+                    check();
+                })
+                .show();
     }
 
     /** Checks /health of the entered address, then saves. */
