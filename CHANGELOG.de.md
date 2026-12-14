@@ -3,6 +3,12 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.62.1 – 2026-12-14
+**Komponenten aktualisiert (Dependabot), keine Funktionsänderungen**
+- **Apprise** 2.3.0 → 2.4.0 (Benachrichtigungen): über 200 Dienste, neu z. B. CallMeBot, WAHA und Drucker per IPP/CUPS, zuverlässigere Anhänge und Umgang mit Rate-Limits.
+- **Android-App**: Gradle 9.9.3 → 9.9.4.
+- **Build**: github/codeql-action/upload-sarif 4.39.5 → 4.39.6 (Sicherheits-Scan).
+
 ## 1.62.0 – 2026-12-08
 **Notfallblatt, „Das ist zu beachten“, farbige Tags und App per QR-Code**
 
