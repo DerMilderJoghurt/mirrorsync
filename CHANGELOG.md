@@ -3,6 +3,15 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.62.2 – 2026-12-17
+**Security updates in the image, no functional changes**
+- **sqlite** 3.54.1-r0 → 3.54.1-r1 (CVE-2026-119586, command execution via `.recover`). The image again pulls all
+  current Alpine packages during the build.
+- **rclone 1.76.1 is now built from source**, with golang.org/x/net 0.64.0 instead of 0.62.0 (CVE-2026-97044 overlong
+  Unicode hostnames, CVE-2026-97047 very large number of HTTP trailers). Same rclone source and version, only the Go
+  networking library is newer. As soon as an official rclone release includes it, rclone will come from the official
+  image again.
+
 ## 1.62.1 – 2026-12-14
 **Components updated (Dependabot), no functional changes**
 - **Apprise** 2.3.0 → 2.4.0 (notifications): more than 200 services, new ones such as CallMeBot, WAHA and printers via IPP/CUPS, more reliable attachments and rate-limit handling.

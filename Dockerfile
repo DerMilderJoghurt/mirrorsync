@@ -1,15 +1,32 @@
-# Take the rclone binary from the official image
-FROM rclone/rclone:1.76 AS rclone
+# Build rclone from source (since 1.62.2): the official rclone 1.76.1 ships golang.org/x/net 0.62.0 with two flaws
+# (CVE-2026-97044 Unicode hostnames, CVE-2026-97047 very large number of HTTP trailers). Same rclone source, only x/net
+# (and what it pulls in) is raised to the fixed version. Cross-compiled on the build platform so arm64 is not compiled
+# slowly under emulation. As soon as an official rclone release contains x/net >= RCLONE_XNET, switch back to
+# "FROM rclone/rclone:<version>".
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS rclone
+ARG RCLONE_VERSION=v1.76.1
+ARG RCLONE_XNET=v0.64.0
+ARG TARGETOS
+ARG TARGETARCH
+RUN apk add --no-cache git
+WORKDIR /src
+RUN git clone --depth 1 --branch "$RCLONE_VERSION" https://github.com/rclone/rclone.git . \
+ && go get golang.org/x/net@"$RCLONE_XNET" \
+ && go mod tidy \
+ && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
+    go build -trimpath -ldflags "-s -X github.com/rclone/rclone/fs.Version=$RCLONE_VERSION" -o /out/rclone . \
+ && go version -m /out/rclone | grep -q "golang.org/x/net[[:space:]]*$RCLONE_XNET"
 
 FROM python:3.15-alpine
 # Time zone data comes via pip (tzdata). Bring Alpine packages (e.g. openssl, busybox) up to date during the build:
 # the Python base image is rebuilt less often than Alpine ships security fixes (since 1.60.8).
 # ARG VERSION comes first so the build cache runs this step again for every new version.
-ARG VERSION=1.62.1
+ARG VERSION=1.62.2
+# Since 1.62.2 this also brings sqlite-libs 3.54.1-r1 (CVE-2026-119586, .recover).
 RUN apk upgrade --no-cache
 # rsync (transfer over SSH) and restic (backup with versions) since 1.61.0; sshpass for SSH password login
 RUN apk add --no-cache rsync openssh-client sshpass restic
-COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
+COPY --from=rclone /out/rclone /usr/local/bin/rclone
 
 WORKDIR /app
 COPY app/requirements.txt .
