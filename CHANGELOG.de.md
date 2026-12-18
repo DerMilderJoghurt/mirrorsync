@@ -3,6 +3,10 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.62.3 – 2026-12-18
+**Komponenten aktualisiert (Dependabot), keine Funktionsänderungen**
+- **Build**: github/codeql-action/upload-sarif 4.39.6 → 4.39.7 (Sicherheits-Scan).
+
 ## 1.62.2 – 2026-12-17
 **Sicherheits-Updates im Image, keine Funktionsänderungen**
 - **sqlite** 3.54.1-r0 → 3.54.1-r1 (CVE-2026-119586, Befehlsausführung über `.recover`). Das Image holt beim Bauen

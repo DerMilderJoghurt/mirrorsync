@@ -3,6 +3,10 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.62.3 – 2026-12-18
+**Components updated (Dependabot), no functional changes**
+- **Build**: github/codeql-action/upload-sarif 4.39.6 → 4.39.7 (security scan).
+
 ## 1.62.2 – 2026-12-17
 **Security updates in the image, no functional changes**
 - **sqlite** 3.54.1-r0 → 3.54.1-r1 (CVE-2026-119586, command execution via `.recover`). The image again pulls all
