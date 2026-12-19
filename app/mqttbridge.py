@@ -321,11 +321,13 @@ def _disc(cl, comp, obj_id, cfg):
     cfg = dict(cfg, availability_topic=base() + "/status", device=_device())
     cfg["device"] = {k: v for k, v in cfg["device"].items() if v}
     cl.publish(f"{_pre()}/{comp}/mirrorsync/{obj_id}/config", json.dumps(cfg, ensure_ascii=False), qos=1, retain=True)
+    _state.setdefault("published", set()).add((comp, obj_id))
 
 
 def _undisc(cl, obj_ids):
     for comp, oid in obj_ids:
         cl.publish(f"{_pre()}/{comp}/mirrorsync/{oid}/config", "", qos=1, retain=True)
+        _state.setdefault("published", set()).discard((comp, oid))
 
 
 JOB_SENSORS = ("status", "progress", "last_run", "next_run", "speed", "eta", "errors", "free", "free_pct")
@@ -357,7 +359,44 @@ def _btn(cl, on, comp_id, cfg):
         _undisc(cl, [comp_id])
 
 
+def _ids_sig(jobs=None):
+    """Kennung aller Aufgaben, Gruppen und Umgebungen (mit Namen). Aendert sie sich, wird die Discovery neu gesendet,
+    damit neue Eintraege erscheinen, umbenannte ihren Namen bekommen und geloeschte aus Home Assistant verschwinden (seit 1.62.4)."""
+    try:
+        jobs = jobs if jobs is not None else core.load_jobs()
+        groups = core.group_store.load()
+    except Exception:  # noqa: BLE001
+        return None
+    return (tuple(sorted((k, v.get("name", "")) for k, v in jobs.items())),
+            tuple(sorted((k, v.get("name", "")) for k, v in groups.items())),
+            tuple(sorted((e["id"], e.get("name", "")) for e in _envs())))
+
+
+def _on_disc_config(msg):
+    """Gespeicherte (retained) Discovery-Eintraege dieses Geraets einsammeln, um Ueberbleibsel zu finden."""
+    parts = msg.topic.split("/")
+    if len(parts) >= 4 and msg.retain and msg.payload:
+        _state.setdefault("seen", set()).add((parts[-4], parts[-2]))
+
+
+def _clean_orphans(cl):
+    """Discovery-Eintraege im Broker, die MirrorSync nicht mehr sendet (z. B. geloeschte Umgebung, Aufgabe oder Gruppe,
+    auch aus der Zeit vor einem Neustart), aus Home Assistant entfernen."""
+    seen = _state.pop("seen", set())
+    try:
+        cl.unsubscribe(_pre() + "/+/mirrorsync/+/config")
+    except Exception:  # noqa: BLE001
+        pass
+    for comp, oid in seen - _state.get("published", set()):
+        _undisc(cl, [(comp, oid)])
+        for kind, pre in (("env", "env_"), ("group", "group_")):
+            if oid.startswith(pre):
+                cl.publish(f"{base()}/{kind}/{oid[len(pre):].rsplit('_', 1)[0]}/state", "", qos=1, retain=True)
+
+
 def discovery(cl, jobs):
+    _state["published"] = set()
+    _state["ids"] = _ids_sig(jobs)
     b = base()
     t = lambda x: core.i18n.t(x, lang=core.i18n.default_lang)
     cj, ca, cu, cs = allowed("jobs"), allowed("approve"), allowed("update"), allowed("system")
@@ -635,6 +674,9 @@ def job_command(jid, payload):
 def _on_message(cl, userdata, msg):
     """Befehle aus Home Assistant (nur mit mqtt_commands und erlaubtem Bereich). Laufen unter „MQTT“ und landen im Audit-Log."""
     c = _state["cfg"] or {}
+    if msg.topic.endswith("/config") and "/mirrorsync/" in msg.topic:
+        _on_disc_config(msg)
+        return
     if not c.get("mqtt_commands"):
         return
     payload = msg.payload.decode("utf-8", "replace").strip().lower()
@@ -725,6 +767,10 @@ def _connect(c):
                 _state["since"] = time.strftime("%Y-%m-%d %H:%M:%S")
         if ok:
             client.publish(base() + "/status", "online", qos=1, retain=True)
+            if c.get("mqtt_discovery"):
+                _state["seen"] = set()
+                _state["orphan_at"] = time.time() + 8
+                client.subscribe(((c.get("mqtt_discovery_prefix") or "homeassistant").strip("/") + "/+/mirrorsync/+/config", 0))
             if c.get("mqtt_commands"):
                 for sub in ("/job/+/set", "/job/+/pause/set", "/group/+/set", "/maintenance/set", "/bandwidth/set",
                             "/update/set", "/system/set", "/bell/set"):
@@ -794,8 +840,13 @@ def _loop():
                 _state["dirty"] = True
             busy = core._running or grun
             due = _state.pop("dirty", False) or time.time() - _state["last"] >= (every if busy else idle)
+            if c.get("mqtt_discovery") and _state.get("ids") is not None and _ids_sig() not in (None, _state["ids"]):
+                _state["disc"] = True     # Aufgabe/Gruppe/Umgebung angelegt, umbenannt oder geloescht
             if due or _state.get("disc"):
                 publish_all(_state["client"], disc=_state.pop("disc", False))
+            if _state.get("orphan_at") and time.time() >= _state["orphan_at"] and _state.get("published"):
+                _state.pop("orphan_at", None)
+                _clean_orphans(_state["client"])
             if _space_due(c):
                 _space_state["busy"] = True
                 threading.Thread(target=_measure_space, daemon=True, name="mqtt-space").start()

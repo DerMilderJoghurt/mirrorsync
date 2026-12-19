@@ -3,6 +3,14 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.62.4 – 2026-12-19
+**Bug fix: Home Assistant (MQTT)**
+- **A deleted environment stayed in Home Assistant.** MirrorSync now resends the Home Assistant discovery as soon as an
+  environment, job or job group is added, renamed or deleted (within a few seconds, no restart). Deleted ones disappear
+  from Home Assistant.
+- **Leftovers are cleaned up:** When connecting to the broker, MirrorSync checks which of its entries are still stored
+  there and removes all that no longer exist (including ones deleted before a restart or an older update).
+
 ## 1.62.3 – 2026-12-18
 **Components updated (Dependabot), no functional changes**
 - **Build**: github/codeql-action/upload-sarif 4.39.6 → 4.39.7 (security scan).

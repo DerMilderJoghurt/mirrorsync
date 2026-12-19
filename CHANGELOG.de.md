@@ -3,6 +3,15 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.62.4 – 2026-12-19
+**Fehlerbehebung: Home Assistant (MQTT)**
+- **Gelöschte Umgebung blieb in Home Assistant stehen.** MirrorSync sendet die Home-Assistant-Einträge jetzt neu,
+  sobald eine Umgebung, Aufgabe oder Aufgaben-Gruppe angelegt, umbenannt oder gelöscht wird (innerhalb weniger
+  Sekunden, ohne Neustart). Gelöschte verschwinden dabei aus Home Assistant.
+- **Überbleibsel werden aufgeräumt:** Beim Verbinden mit dem Broker prüft MirrorSync, welche seiner Einträge dort
+  noch gespeichert sind, und entfernt alle, die es nicht mehr gibt (auch solche, die vor einem Neustart oder einem
+  älteren Update gelöscht wurden).
+
 ## 1.62.3 – 2026-12-18
 **Komponenten aktualisiert (Dependabot), keine Funktionsänderungen**
 - **Build**: github/codeql-action/upload-sarif 4.39.6 → 4.39.7 (Sicherheits-Scan).
