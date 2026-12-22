@@ -3,6 +3,19 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.62.5 – 2026-12-22
+**Sicherheit: Ergebnis des CodeQL-Scans, Update empfohlen**
+- **Snapshots (restic):** Pfade beim Durchsuchen und Herunterladen werden jetzt streng geprüft.
+- **Zusätzliche Optionen (rclone, rsync, restic):** Optionen, die Befehle starten oder andere Dateien betreffen können,
+  darf nur noch eintragen, wer das Recht „Skripte“ hat. Übliche Optionen (Tempo, Zeitlimits, Vergleich, Filter, Log)
+  gehen wie bisher. Gespeicherte Optionen bleiben und laufen weiter. Dasselbe gilt für die rclone-Kurzform
+  `:typ,option=wert:` als Quelle oder Ziel.
+- **Skripte per SSH:** MirrorSync merkt sich beim ersten Verbinden den Schlüssel des Servers und prüft ihn danach. Nach
+  einer Neuinstallation des Servers den Speicherort öffnen und speichern. Mit `known_hosts_file = none` im Speicherort
+  wird weiter verbunden, eine Änderung steht dann als Hinweis im Log.
+- **FreeFileSync-Import, Größenfilter und Umgebungen:** Ungewöhnlich lange Eingaben können MirrorSync nicht mehr ausbremsen.
+- **Komponenten:** webauthn (Passkeys) 3.0.1 → 3.1.0.
+
 ## 1.62.4 – 2026-12-19
 **Fehlerbehebung: Home Assistant (MQTT)**
 - **Gelöschte Umgebung blieb in Home Assistant stehen.** MirrorSync sendet die Home-Assistant-Einträge jetzt neu,

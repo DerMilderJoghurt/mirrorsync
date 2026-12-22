@@ -7,9 +7,14 @@ import configparser
 import os
 import shlex
 import subprocess
+import threading
+
+import i18n
 
 RCLONE_CONF = None      # von app.py gesetzt
 OUT_MAX = 20000
+_kh_lock = threading.Lock()
+_changed = set()        # Server, deren SSH-Schluessel abgelehnt wurde (bis der Speicherort neu gespeichert wird)
 
 
 def _conf():
@@ -115,12 +120,18 @@ def _ssh(name, command, timeout):
     if sec.get("pass"):
         kw["password"] = _reveal(sec["pass"])
     client = paramiko.SSHClient()
-    kh = sec.get("known_hosts_file")
+    kh, policy = sec.get("known_hosts_file"), None
     if kh and os.path.exists(os.path.expanduser(kh)):
         client.load_host_keys(os.path.expanduser(kh))
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
-    else:   # wie rclone ohne known_hosts_file: Hostschluessel nicht pruefen
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    else:   # Schluessel beim ersten Verbinden merken, danach pruefen (seit 1.62.5; dieselbe Datei wie bei rsync)
+        lenient = (kh or "").strip().lower() == "none"   # Pruefung im Speicherort ausdruecklich aus: nur hinweisen
+        store = _known_hosts()
+        if not lenient and os.path.exists(store):
+            with _kh_lock:
+                client.load_host_keys(store)
+        policy = _remember_policy(paramiko, store, lenient)
+        client.set_missing_host_key_policy(policy)
     try:
         client.connect(**kw)
         stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
@@ -128,13 +139,87 @@ def _ssh(name, command, timeout):
         chan = stdout.channel
         chan.settimeout(timeout)
         out = stdout.read().decode("utf-8", "replace") + stderr.read().decode("utf-8", "replace")
+        if policy and policy.note:
+            out = policy.note + "\n" + out[-(OUT_MAX - len(policy.note) - 1):]
         return chan.recv_exit_status(), out[-OUT_MAX:]
+    except paramiko.BadHostKeyException:
+        if not policy:   # eigene known_hosts-Datei des Speicherorts: die verwaltet MirrorSync nicht
+            return 127, i18n.t("SSH zu {0}: Der Schlüssel des Servers passt nicht zur known_hosts-Datei des Speicherorts.", host)
+        _changed.add(_host_id(host, kw["port"]))
+        return 127, i18n.t("SSH zu {0}: Der Server meldet sich mit einem anderen Schlüssel als bisher. Wurde er neu installiert oder ersetzt, den Speicherort „{1}“ öffnen und speichern: Damit gilt der neue Schlüssel. Sonst bitte prüfen, ob wirklich der richtige Server antwortet.", host, name)
     except TimeoutError:
         return 124, f"Zeitüberschreitung nach {timeout} s"
     except Exception as e:  # noqa: BLE001
         return 127, f"SSH zu {host}: {type(e).__name__}: {e}"
     finally:
         client.close()
+
+
+def _known_hosts():
+    d = os.path.join(os.path.dirname(os.path.abspath(RCLONE_CONF)), "ssh")   # = CONFIG_DIR/ssh, siehe engines._ssh_dir
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return os.path.join(d, "known_hosts")
+
+
+def _host_id(host, port):
+    return host if int(port) == 22 else f"[{host}]:{port}"
+
+
+def _remember_policy(paramiko, store, lenient):
+    """Unbekannter Schluessel: merken. Abweichung bei lenient: verbinden, aber im Log darauf hinweisen."""
+    class Remember(paramiko.MissingHostKeyPolicy):
+        note = ""
+
+        def missing_host_key(self, client, hostname, key):
+            with _kh_lock:
+                hk = paramiko.HostKeys()
+                if os.path.exists(store):
+                    hk.load(store)
+                known = hk.lookup(hostname)
+                if known is not None:
+                    if any(k == key for k in known.values()):
+                        return
+                    if not lenient:   # inzwischen von einem anderen Lauf eingetragen und verschieden
+                        raise paramiko.BadHostKeyException(hostname, key, next(iter(known.values())))
+                    self.note = i18n.t("Hinweis: Der SSH-Schlüssel von {0} hat sich geändert. Verbunden wurde trotzdem, weil die Prüfung im Speicherort ausgeschaltet ist (known_hosts_file = none).", hostname)
+                _edit_hosts(paramiko, store, hostname, key)
+    return Remember()
+
+
+def _edit_hosts(paramiko, store, hostname, key=None):
+    """Zeilen des Hosts in known_hosts durch key ersetzen; key=None: nur entfernen. Aufrufer haelt _kh_lock."""
+    lines = []
+    if os.path.exists(store):
+        with open(store, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    keep = []
+    for ln in lines:
+        names = ln.split(" ", 1)[0].split(",")
+        hashed = [n for n in names if n.startswith("|1|")]
+        if hostname in names or any(paramiko.HostKeys.hash_host(hostname, n) == n for n in hashed):
+            continue
+        keep.append(ln)
+    if key is not None:
+        keep.append(f"{hostname} {key.get_name()} {key.get_base64()}")
+    tmp = store + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("".join(ln + "\n" for ln in keep))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, store)
+
+
+def accept_new_key(name):
+    """Nach dem Speichern eines Speicherorts: abgelehnten Schluessel vergessen, der naechste wird neu gemerkt."""
+    cp = _conf()
+    if not cp.has_section(name) or cp.get(name, "type", fallback="") != "sftp":
+        return
+    hid = _host_id(cp.get(name, "host", fallback=""), cp.get(name, "port", fallback="") or 22)
+    if hid not in _changed:
+        return
+    import paramiko
+    with _kh_lock:
+        _edit_hosts(paramiko, _known_hosts(), hid)
+    _changed.discard(hid)
 
 
 def _load_key(paramiko, fh, password):

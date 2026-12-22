@@ -48,6 +48,7 @@ import bwlimit
 import configparser
 import db as dbmod
 import files as filemgr
+import flagguard
 import changelog
 import help as helpdoc
 import mqttbridge
@@ -567,15 +568,20 @@ def filter_args(job):
     return out
 
 
-SIZE_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([KMGTP]?)(?:i?B)?\s*$", re.I)
+SIZE_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*([KMGTP]?)(?:i?B)?", re.I)
 TRACK_RENAMES = ("off", "hash", "modtime")
 PRIORITIES = ("high", "normal", "low")
 PRIO_ORDER = {"high": 0, "normal": 1, "low": 2}
 
 
+def _size_match(v):
+    v = str(v or "").strip()
+    return SIZE_RE.fullmatch(v) if len(v) <= 40 else None   # laenger ist keine Groesse (und haelt die Suche kurz)
+
+
 def size_flag(v):
     """'4 GB', '4G', '500k', '1.5 MB' -> rclone-Wert wie '4G' (Einheiten zur Basis 1024). Leer/ungueltig -> ''."""
-    m = SIZE_RE.match(str(v or ""))
+    m = _size_match(v)
     if not m:
         return ""
     num, unit = m.group(1).replace(",", "."), m.group(2).upper()
@@ -590,7 +596,7 @@ def size_flag(v):
 
 
 def _size_bytes(v):
-    m = SIZE_RE.match(str(v or ""))
+    m = _size_match(v)
     if not m:
         return 0
     return float(m.group(1).replace(",", ".")) * 1024 ** " KMGTP".index(m.group(2).upper() or " ")
@@ -5208,6 +5214,23 @@ def crypt_copy(name, new_id):
     return nn if rc == 0 else None
 
 
+def flags_denied(job, old):
+    """Optionen, die Befehle starten koennen, nur mit dem Recht jobs.scripts neu eintragen (seit 1.62.5). Was schon
+    gespeichert ist, bleibt: sonst liesse sich eine Aufgabe mit solchen Optionen nicht mehr bearbeiten."""
+    if g.access.has("jobs.scripts"):
+        return None
+    for key, prog in (("extra_flags", "rclone"), ("rsync_flags", "rsync"), ("restic_flags", "restic")):
+        if (job.get(key) or "") == (old.get(key) or ""):
+            continue
+        try:
+            bad = flagguard.blocked(prog, job.get(key))
+        except ValueError:
+            continue   # offene Anfuehrungszeichen meldet die Formularpruefung
+        if bad:
+            return i18n.t("Die {0}-Option „{1}“ darf nur eintragen, wer das Recht „Skripte“ hat (sie könnte Befehle starten oder andere Dateien betreffen).", prog, bad)
+    return None
+
+
 def apply_job_form(f, job, old, job_id, jobs, api=False):
     """Formularfelder (GUI) bzw. API-Felder pruefen und in job uebernehmen. Liefert Fehlertext oder None."""
     error = None
@@ -5324,7 +5347,7 @@ def apply_job_form(f, job, old, job_id, jobs, api=False):
             job["visible_to"] = vis
     if not g.access.has("jobs.advanced"):
         job["extra_flags"] = old.get("extra_flags", "")
-    ext_err = apply_extras(f, job, old) or apply_encrypt(f, job, old, job_id)
+    ext_err = apply_extras(f, job, old) or flags_denied(job, old) or apply_encrypt(f, job, old, job_id)
     if not job_id:
         job["owner"] = g.user
     if job["source"] and not job["selection"] and job["source"] != old.get("source") and g.access.path_ok(job["source"]):
@@ -6531,6 +6554,7 @@ def remotes():
 
 def _remote_saved(name, msg):
     """Nach dem Speichern: Meldung zeigen oder bei „Speichern und Verbindung testen“ gleich testen."""
+    remote_exec.accept_new_key(name)   # hatte sich der SSH-Schluessel geaendert, gilt er mit dem Speichern als bestaetigt
     if request.form.get("after") == "test" and can("remotes.test"):
         return test_remote(name)
     return render_remotes(msg=msg)

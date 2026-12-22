@@ -21,7 +21,7 @@ FROM python:3.15-alpine
 # Time zone data comes via pip (tzdata). Bring Alpine packages (e.g. openssl, busybox) up to date during the build:
 # the Python base image is rebuilt less often than Alpine ships security fixes (since 1.60.8).
 # ARG VERSION comes first so the build cache runs this step again for every new version.
-ARG VERSION=1.62.4
+ARG VERSION=1.62.5
 # Since 1.62.2 this also brings sqlite-libs 3.54.1-r1 (CVE-2026-119586, .recover).
 RUN apk upgrade --no-cache
 # rsync (transfer over SSH) and restic (backup with versions) since 1.61.0; sshpass for SSH password login

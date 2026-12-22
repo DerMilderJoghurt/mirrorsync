@@ -5,6 +5,7 @@ rsync und restic laufen wie rclone als Schritt eines Laufs (RunHandle). Ihre Aus
 Vorabprüfung und Verlauf ohne Sonderfälle funktionieren. Die Live-Grafik bekommt ihre Werte über handle.rcinfo[pid]["stats"].
 """
 import datetime
+import flagguard
 import json
 import os
 import re
@@ -398,7 +399,7 @@ def restic_cmd(job, dry_run):
 
 def restic_run(job, *args, timeout=600, json_out=False):
     """Einzelner restic-Aufruf (Snapshots, ls, check …). Liefert (code, ausgabe)."""
-    cmd = restic_base(job) + list(args) + (["--json"] if json_out else [])
+    cmd = restic_base(job) + (["--json"] if json_out else []) + list(args)   # Optionen vorn: hinter „--“ stehen nur Pfade
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=dict(os.environ, **restic_env(job)))
         return p.returncode, (p.stdout if json_out and p.returncode == 0 else p.stdout + p.stderr)
@@ -446,7 +447,10 @@ def ls(job, snap, path="/"):
     """Inhalt eines Ordners im Snapshot: [{name, path, dir, size, mtime}]."""
     if not re.fullmatch(r"[0-9a-f]{6,64}|latest", snap or ""):
         raise ValueError(t("Ungültiger Snapshot."))
-    rc, out = restic_run(job, "ls", snap, path or "/", timeout=300, json_out=True)
+    path = flagguard.snapshot_path(path or "/")
+    if path is None:
+        raise ValueError(t("Ungültiger Pfad."))
+    rc, out = restic_run(job, "ls", "--", snap, path, timeout=300, json_out=True)
     if rc != 0:
         raise RuntimeError(out.strip()[-400:])
     items, want = [], (path or "/").rstrip("/") or "/"
@@ -471,7 +475,10 @@ def dump(job, snap, path):
     """Prozess, der eine Datei aus dem Snapshot nach stdout schreibt (zum Herunterladen)."""
     if not re.fullmatch(r"[0-9a-f]{6,64}|latest", snap or ""):
         raise ValueError(t("Ungültiger Snapshot."))
-    return subprocess.Popen(restic_base(job) + ["dump", snap, path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    path = flagguard.snapshot_path(path)
+    if path is None:
+        raise ValueError(t("Ungültiger Pfad."))
+    return subprocess.Popen(restic_base(job) + ["dump", "--", snap, path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             env=dict(os.environ, **restic_env(job)))
 
 

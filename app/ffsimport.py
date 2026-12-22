@@ -125,9 +125,9 @@ def map_path(p, mappings, remotes=()):
             rest = raw[len(a):].replace("\\", "/").strip("/")
             base = b.rstrip("/")
             return (base + ("/" if rest and not base.endswith(":") else "") + rest) if rest else b, True
-    m = re.match(r"^\\\\([^\\]+)\\([^\\]+)(.*)$", raw)
-    if m:   # \\HOST\freigabe\pfad -> HOST:freigabe/pfad, wenn es einen Speicherort mit diesem Namen gibt
-        host, share, rest = m.groups()
+    unc = raw[2:].split("\\", 2) if raw.startswith("\\\\") else []
+    if len(unc) >= 2 and unc[0] and unc[1]:   # \\HOST\freigabe\pfad -> HOST:freigabe/pfad, wenn es einen Speicherort mit diesem Namen gibt
+        host, share, rest = unc[0], unc[1], unc[2] if len(unc) > 2 else ""
         hit = next((r for r in remotes if r.lower() == host.lower()), None)
         if hit:
             rest = rest.replace("\\", "/").strip("/")

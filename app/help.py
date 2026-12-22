@@ -152,6 +152,8 @@ SECTIONS = [
          "Würden mehr Dateien gelöscht, bricht der Lauf ab, bevor etwas gelöscht wird. Leer = keine Grenze."),
         ("Zusätzliche rclone-Optionen",
          "Weitere Schalter für rclone, z. B. `--transfers 8`. Nur mit dem Recht `jobs.advanced`."),
+        ("Optionen, die das Recht „Skripte“ brauchen",
+         "Manche Optionen von rclone, rsync und restic starten Befehle oder betreffen andere Dateien. Wer das Recht `jobs.scripts` nicht hat, kann nur die üblichen Optionen eintragen (Tempo, Zeitlimits, Vergleich, Filter, Log). Bereits gespeicherte Optionen bleiben erhalten und laufen weiter."),
         ("Bandbreite der Aufgabe",
          "Standard (aus den Einstellungen), eigenes Limit oder unbegrenzt. Ein Limit kann nach Uhrzeit und Wochentag "
          "unterschiedlich sein, z. B. tagsüber 5 MB/s, nachts frei."),
@@ -230,6 +232,8 @@ SECTIONS = [
          "Shell-Befehle im Container oder per SSH auf einem SFTP-Speicherort, mit Zeitlimit. Variablen `MS_JOB_NAME`, "
          "`MS_SOURCE`, `MS_DEST`, `MS_RUN_ID`, danach `MS_STATUS`. Scheitert das Skript davor: Lauf abbrechen oder "
          "trotzdem spiegeln. Das Skript danach läuft immer, nur bei Erfolg oder nur bei Fehler. Recht `jobs.scripts`."),
+        ("SSH-Schlüssel des Servers",
+         "Beim ersten Verbinden merkt sich MirrorSync den Schlüssel des Servers und prüft ihn danach bei jedem Skript. Meldet sich der Server mit einem anderen, startet das Skript nicht. Nach einer Neuinstallation den Speicherort öffnen und speichern, dann gilt der neue Schlüssel. Steht im Speicherort `known_hosts_file = none`, wird trotzdem verbunden und im Log darauf hingewiesen."),
         ("Snapshot am Ziel",
          "Nach jedem erfolgreichen Lauf ein Snapshot: ZFS (Dataset), Btrfs (Subvolume und Ordner für Snapshots) oder "
          "eigener Befehl mit `{name}`, `{date}`, `{job}`, `{dest}`. Optional mit `sudo -n` und „nur die letzten N "

@@ -250,9 +250,11 @@ class Access:
     def path_ok(self, path):
         """Darf dieser Pfad (remote:pfad oder lokaler Pfad) benutzt werden?"""
         path = (path or "").strip()
-        m = re.match(r"^([A-Za-z0-9_.\- ]+):", path)
+        m = re.match(r"^([\w.\- +@]+):", path)
         if m and sys.platform == "win32" and len(m.group(1)) == 1:   # Windows: C:/... ist ein Laufwerk (seit 1.60.0)
             return self.has("local.paths")
         if m and not path.startswith("/"):
             return self.remote_ok(m.group(1))
+        if ":" in path and not path.startswith("/"):   # rclone-Kurzform wie ":typ,option=wert:" kann Befehle starten (seit 1.62.5)
+            return self.has("local.paths") and self.has("jobs.scripts")
         return self.has("local.paths")

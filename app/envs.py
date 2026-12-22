@@ -1138,10 +1138,12 @@ def _bar(eid, env, online, stamp=None, filled=0):
 
 def inject(data, eid, env, online=True, stamp=None, filled=0):
     bar = _bar(eid, env, online, stamp, filled).encode("utf-8")
-    m = re.search(rb"<body[^>]*>", data[:200000], re.I)
-    if not m:
+    head = data[:200000].lower()
+    start = head.find(b"<body")
+    end = head.find(b">", start) + 1 if start >= 0 else 0
+    if not end:
         return data
-    return data[:m.end()] + bar + data[m.end():]
+    return data[:end] + bar + data[end:]
 
 
 def _error_page(env, text, status, offline=False):
