@@ -3,6 +3,10 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.62.6 – 2026-12-24
+**Komponenten aktualisiert (Dependabot), keine neuen Funktionen**
+- **apscheduler** (Zeitpläne) 3.11.3 → 3.11.4: Fehlerbehebungen, vor allem rund um die Umstellung auf Sommer- und Winterzeit.
+
 ## 1.62.5 – 2026-12-22
 **Sicherheit: Ergebnis des CodeQL-Scans, Update empfohlen**
 - **Snapshots (restic):** Pfade beim Durchsuchen und Herunterladen werden jetzt streng geprüft.

@@ -3,6 +3,10 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.62.6 – 2026-12-24
+**Components updated (Dependabot), no new features**
+- **apscheduler** (schedules) 3.11.3 → 3.11.4: bug fixes, mainly around the switch to and from daylight saving time.
+
 ## 1.62.5 – 2026-12-22
 **Security: results of the CodeQL scan, update recommended**
 - **Snapshots (restic):** paths are now strictly checked when browsing and downloading.
