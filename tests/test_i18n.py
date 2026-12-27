@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import time
 import zipfile
 
 import pytest
@@ -12,6 +13,7 @@ import datefmt
 import i18n
 import i18n_texts
 import langfiles
+import uirules
 from conftest import BASE
 from helpers import change, client, key, req, tool
 
@@ -307,3 +309,26 @@ def test_language_files_are_part_of_the_backup():
     back = api(k, "POST", "/backup/import", data={"file": (io.BytesIO(r.data), "b.zip"), "mode": "merge", "confirm": "true"}, content_type="multipart/form-data")
     assert back.status_code == 200, back.get_data(as_text=True)
     assert i18n._custom["nl"] == {"Sprache": "Taal"}, "a restored language must work without a restart"
+
+
+# ---------------------------------------------------------------- hostile files
+@pytest.mark.parametrize("part", ["{{", "{%", "{#", "${", "<", "<a ", "{{ ", "&", "== ", '"', " "])
+def test_a_hostile_text_is_checked_quickly(part):
+    key_ = max(i18n._universe, key=len)
+    room = 4 * len(key_) + 190
+    start = time.perf_counter()
+    for text in (part * (room // len(part)), "{{" + part * ((room - 4) // len(part)) + "}}"):
+        i18n.check_text(key_, text)
+    assert time.perf_counter() - start < 0.2
+
+
+def test_an_unclosed_tag_does_not_block_the_templates():
+    start = time.perf_counter()
+    uirules.apply("index.html", "<a " + "{{}}" * 2000 + "{% x %}" * 2000 + "%" * 2000)
+    assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("code", ["../../etc/x", "/etc/x", "nl/../../x", "nl\n", "..", ""])
+def test_language_files_stay_in_their_folder(code):
+    with pytest.raises(langfiles.LangError):
+        langfiles._path(code)

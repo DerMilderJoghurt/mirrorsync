@@ -32,7 +32,9 @@ EXPR = re.compile(r"\{\{(-?)(.*?)(-?)\}\}", re.S)
 PLAIN = re.compile(r"^[A-Za-z_]\w*(?:\.\w+|\[\w+(?:\.\w+)?\])*$")
 JOIN = re.compile(r"^(\(?[\w.]*(?:names|members|followers|remotes|tags|jobs|paths|files)(?: or \[\]\))?(?:\|map\(attribute=(?:0|'name'|'dest')\))?\|join\([^()]*\))(.*)$", re.S)
 IF = re.compile(r"^([\w.]+)( (?:if|or) .+)$", re.S)
-TAG = re.compile(r"<[a-zA-Z/!](?:\"[^\"]*\"|'[^']*'|\{\{.*?\}\}|\{%.*?%\}|[^>{\"']|\{(?![{%]))*>|<script\b.*?</script\s*>|<style\b.*?</style\s*>", re.S)
+# Jede Stelle laesst sich nur auf eine Art lesen ({{ … }} endet beim ersten }}), sonst dauert ein Tag ohne ">" exponentiell lange
+TAG = re.compile(r"<[a-zA-Z/!](?:\"[^\"]*\"|'[^']*'|\{\{[^}]*\}(?:[^}]+\})*\}|\{%[^%]*%+(?:[^%}][^%]*%+)*\}|[^>{\"'])*>"
+                 r"|<script\b.*?</script\s*>|<style\b.*?</style\s*>", re.S)
 
 
 def _kind(tpl, expr):

@@ -19,7 +19,12 @@ class LangError(Exception):
 
 
 def _path(code):
-    return os.path.join(i18n.CUSTOM_DIR, code + ".json")
+    """Pfad der eigenen Datei, immer direkt in config/languages."""
+    base = os.path.join(os.path.abspath(i18n.CUSTOM_DIR), "")
+    path = os.path.normpath(os.path.join(base, code + ".json"))
+    if not i18n.CODE.fullmatch(code) or not path.startswith(base):
+        raise LangError("Sprachkürzel fehlt oder ist ungültig (Beispiele: nl, pl, pt-br).")
+    return path
 
 
 def missing(code):
@@ -81,7 +86,7 @@ def parse(blob, code="", name=""):
     meta = data.pop("_meta", None)
     meta = meta if isinstance(meta, dict) else {}
     code = str(code or meta.get("code") or "").strip().lower().replace("_", "-")
-    if not i18n.CODE.match(code) or code == TEMPLATE_CODE:
+    if not i18n.CODE.fullmatch(code) or code == TEMPLATE_CODE:
         raise LangError("Sprachkürzel fehlt oder ist ungültig (Beispiele: nl, pl, pt-br).")
     if code == i18n.SOURCE:
         raise LangError("Deutsch ist die Ausgangssprache und lässt sich nicht ersetzen.")

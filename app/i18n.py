@@ -43,12 +43,12 @@ PH = re.compile(r"\{(\d+)\}")
 
 
 CODE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
-_SIG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}|\$\{[^}]*\}|\{\w+\}|<[^<>]*>|&#?\w+;?|\\\\.|[<>{}`\\\\]", re.S)
-_EXPR = re.compile(r"\{\{.*?\}\}", re.S)
+_SIG = re.compile(r"\{\{|\{%|\{#|\$\{|\{\w+\}|<[^<>]*>|&#?\w+;?|\\\\.|[<>{}`\\\\]", re.S)
+_CLOSE = {"{{": "}}", "{%": "%}", "{#": "#}", "${": "}"}
 _FREE = {"&nbsp;", "&thinsp;", "&#8239;", "&#160;", "&amp;"}   # Leerzeichen, z. B. im Franzoesischen vor : und !
 
 
-_LIT = re.compile(r"""(==|!=)?(\s*)(?:"([^"'\\{}<>]*)"|'([^"'\\{}<>]*)')""")
+_LIT = re.compile(r"""(?:(==|!=)\s*)?(?:"[^"'\\{}<>]*"|'[^"'\\{}<>]*')""")
 _TATTR = re.compile(r'(\s(?:title|placeholder|aria-label|alt)=)"[^"{}<>&`\\]*"')
 _PLURAL = re.compile(r'^\{\{\s*…\s*if ([\w.]+) [=!]= 1(?:\s+else\s+…)?\s*\}\}$')   # {{ "e" if n != 1 }}
 _PSEUDO = re.compile(r"^<([^\W\d][^\s<>=/\"']*)( [^<>=\"'/]*)?>$")                  # <Name>, <Gruppen-ID>: kein HTML
@@ -67,7 +67,7 @@ def _norm(tok):
     """Uebersetzbare Teile innerhalb eines Platzhalters oder Tags ausblenden: Texte in {{ "a" if x else "b" }} (nicht
     die Vergleichswerte nach ==), Attribute wie title und Platzhalter wie <Name>, die kein HTML sind."""
     if tok.startswith("{{"):
-        return _LIT.sub(lambda m: m.group(0) if m.group(1) else m.group(2) + "…", tok)
+        return _LIT.sub(lambda m: m.group(0) if m.group(1) else "…", tok)
     if tok.startswith("<"):
         m = _PSEUDO.match(tok)
         if m and m.group(1).lower() not in HTML_TAGS:
@@ -76,9 +76,45 @@ def _norm(tok):
     return tok
 
 
+def _tokens(text):
+    """Platzhalter, Tags, Entities und Sonderzeichen der Reihe nach. Ohne "{{.*?}}" als Regex, weil das bei vielen "{{" ohne
+    Ende quadratisch lange dauert (hochgeladene Dateien)."""
+    out, pos, open_end = [], 0, set()
+    while True:
+        m = _SIG.search(text, pos)
+        if not m:
+            return out
+        tok, pos = m.group(), m.end()
+        close = _CLOSE.get(tok)
+        if close:
+            end = -1 if tok in open_end else text.find(close, pos)
+            if end >= 0:
+                pos = end + len(close)
+                tok = text[m.start():pos]
+            else:                       # nie geschlossen: nur die Klammer selbst zaehlt
+                open_end.add(tok)
+                pos = m.start() + 1
+                if tok == "${":
+                    continue
+                tok = "{"
+        out.append(tok)
+
+
+def _outer_quotes(text):
+    """Gerade Anfuehrungszeichen ausserhalb von {{ … }}."""
+    n, pos = 0, 0
+    while True:
+        a = text.find("{{", pos)
+        b = text.find("}}", a + 2) if a >= 0 else -1
+        if b < 0:
+            return n + text.count('"', pos)
+        n += text.count('"', pos, a)
+        pos = b + 2
+
+
 def signature(text):
     """Alles, was in Original und Uebersetzung gleich sein muss: Platzhalter, HTML-Tags, Entities, Sonderzeichen."""
-    return collections.Counter(_norm(x) for x in _SIG.findall(text) if x not in _FREE)
+    return collections.Counter(_norm(x) for x in _tokens(text) if x not in _FREE)
 
 
 def _plurals(sig):
@@ -100,7 +136,7 @@ def check_text(key, value):
         if any(x[0] in "<>&`$" for x in diff):
             return "HTML oder Sonderzeichen anders als im Original"
         return "Platzhalter anders als im Original"
-    if _EXPR.sub("", value).count('"') > _EXPR.sub("", key).count('"'):     # in {{ … }} hat signature() sie schon geprueft
+    if _outer_quotes(value) > _outer_quotes(key):     # in {{ … }} hat signature() sie schon geprueft
         return "gerades Anführungszeichen, das im Original nicht vorkommt"
     if any(ord(c) < 32 or c in "\x7f\u2028\u2029" for c in value if c not in key):
         return "Zeilenumbruch oder Steuerzeichen, das im Original nicht vorkommt"
@@ -124,7 +160,7 @@ def _read(path):
 def _files(folder):
     if not folder or not os.path.isdir(folder):
         return []
-    return [(f[:-5], os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".json") and CODE.match(f[:-5])]
+    return [(f[:-5], os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".json") and CODE.fullmatch(f[:-5])]
 
 
 def load():

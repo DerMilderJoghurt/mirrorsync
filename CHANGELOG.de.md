@@ -3,6 +3,14 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.64.1 – 2026-12-27
+**Sicherheit: Prüfung der Sprachdateien (Code-Scanning)**
+- **Behoben:** Eine eigens dafür gebaute Sprachdatei konnte MirrorSync je Hochladen rund zehn Sekunden lang beschäftigen. Das ging nur
+  mit dem Recht, Sprachdateien hochzuladen. Solche Dateien sind jetzt in höchstens etwa einer Sekunde geprüft.
+- **Abgesichert:** Sprachdateien werden nur direkt in `config/languages` geschrieben und gelöscht, unmittelbar vor dem Zugriff noch
+  einmal geprüft. Das Aufbereiten der Seiten kann an einem nicht geschlossenen Tag nicht mehr hängen bleiben.
+- An vorhandenen Sprachdateien und Übersetzungen ändert sich nichts.
+
 ## 1.64.0 – 2026-12-27
 **Sprachen: eigene Seite, eigene Sprachdateien, Schreibweise von Datum und Uhrzeit**
 - **Einstellungen → Sprache:** Standardsprache für alle, auf Wunsch „wie im Browser“, dazu die Schreibweise von Datum und Uhrzeit

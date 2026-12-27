@@ -3,6 +3,14 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.64.1 – 2026-12-27
+**Security: checking language files (code scanning)**
+- **Fixed:** a specially crafted language file could keep MirrorSync busy for about ten seconds per upload. Only users with the
+  permission to upload language files were able to do that. Such files are now checked in about a second at most.
+- **Hardened:** language files can only be written and deleted directly in `config/languages`, checked a second time right before
+  access. Processing the page templates can no longer get stuck on an unclosed tag.
+- Nothing changes for existing language files and translations.
+
 ## 1.64.0 – 2026-12-27
 **Languages: own page, own language files, date and time notation**
 - **Settings → Language:** default language for everyone, optionally "as in the browser", and the notation of date and time with
