@@ -20,6 +20,7 @@ PAGES = {
     "api": ("API", "/settings/api", "system.api", "🔑"),
     "mcp": ("KI-Programme (MCP)", "/settings/mcp", "system.api", "🧠"),
     "general": ("Allgemein", "/settings/general", "system.settings", "⚙"),
+    "language": ("Sprache", "/settings/language", ("system.settings", "system.languages"), "🌍"),
     "notify": ("Benachrichtigungen", "/settings", "notify.view", "🔔"),
     "backup": ("Sicherung", "/settings/backup", "admin", "💾"),
     "updates": ("Updates", "/settings/updates", ("system.settings", "system.update"), "⬆"),
@@ -45,7 +46,7 @@ PAGES = {
 GROUPS = [
     ("Benutzer & Rechte", ["users", "roles", "groups"]),
     ("Sicherheit", ["security", "access", "api", "mcp"]),
-    ("System", ["general", "notify", "backup", "tags", "emergency"]),
+    ("System", ["general", "language", "notify", "backup", "tags", "emergency"]),
     ("Wartung", ["automation", "maintenance", "updates", "restart", "logs"]),
     ("Monitoring", ["monitoring", "statuspage"]),
     ("Integrationen", ["mqtt", "webhooks", "bot"]),
@@ -56,7 +57,10 @@ GROUPS = [
 # Suchindex: (Bezeichnung, Seite, Anker, Stichwoerter). Der Anker ist die id des Bereichs auf der Seite.
 INDEX = [
     # Allgemein
-    ("Sprache", "general", "lang", "Standardsprache language Deutsch English Oberfläche"),
+    ("Standardsprache", "language", "lang", "Sprache language Deutsch English Oberfläche Browser"),
+    ("Schreibweise von Datum und Uhrzeit", "language", "lang", "Datumsformat Zeitformat 24 Stunden AM PM ISO"),
+    ("Sprachdatei hochladen", "language", "upload", "Übersetzung neue Sprache JSON Vorlage herunterladen"),
+    ("Fehlende Übersetzungen", "language", "files", "Stand Prozent unvollständig Texte"),
     ("Dateimanager: Tempo", "general", "files", "parallel kopieren verschieben schnell"),
     ("Bildvorschau im Dateimanager", "general", "thumbs", "Vorschaubilder Thumbnails Bilder Fotos Galerie"),
     ("Freigabelinks", "general", "share", "teilen Link Download zeitlich begrenzt Passwort öffentlich"),
@@ -141,7 +145,7 @@ INDEX = [
     ("Rollen und Rechte", "roles", "", "Berechtigungen Admin Recht"),
     ("Gruppen", "groups", "", "Team Mitglieder"),
     # Mein Konto
-    ("Mein Konto: Name, Sprache und Design", "account", "konto", "Anzeigename Sprache dunkel hell Theme"),
+    ("Mein Konto: Name, Sprache und Design", "account", "konto", "Anzeigename Datumsformat Uhrzeit Sprache dunkel hell Theme"),
     ("Passkeys", "account", "passkeys", "WebAuthn Fingerabdruck Face ID Sicherheitsschlüssel"),
     ("Zwei-Faktor-Anmeldung (2FA)", "account", "twofa", "Authenticator Backup-Codes TOTP"),
     ("Passwort ändern", "account", "password", "Kennwort neu"),

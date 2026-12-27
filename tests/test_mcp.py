@@ -62,6 +62,7 @@ def test_every_writing_page_has_an_api_function_or_a_reason():
 
 # Pages whose API function does not call the page itself. "public" pages are links that check a token of their own.
 WEB = {
+    "language_settings": ["set_language"], "language_upload": ["upload_language"], "language_delete": ["delete_language"],
     "app_connect": ["get_app_connect"], "account_app_revoke": ["revoke_mcp_connection"], "mcp_conn_revoke": ["revoke_mcp_connection"],
     "mcp_settings": ["update_mcp_settings"], "account_sidebar": ["update_user"], "bell_delete": ["delete_bell_items"], "bell_read": ["mark_bell_read"],
     "changelog_seen": ["get_changelog"], "emergency_download": ["get_emergency_sheet"], "cleanup_apply": ["delete_cleanup_items"],

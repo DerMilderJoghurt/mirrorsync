@@ -3,6 +3,24 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.64.0 – 2026-12-27
+**Sprachen: eigene Seite, eigene Sprachdateien, Schreibweise von Datum und Uhrzeit**
+- **Einstellungen → Sprache:** Standardsprache für alle, auf Wunsch „wie im Browser“, dazu die Schreibweise von Datum und Uhrzeit
+  mit Beispiel (z. B. 27.12.2026, 27/12/2026, 12/27/2026 oder 2026-12-27, 24 oder 12 Stunden).
+- **Mein Konto:** Jeder Benutzer wählt Sprache, Datum und Uhrzeit selbst. Die Auswahl auf der Anmeldeseite merkt sich der Browser.
+- **Sprachdateien ohne neues Image:** jede Sprache herunterladen, ändern und hochladen oder mit einer leeren Vorlage eine neue
+  anfangen. Die Tabelle zeigt je Sprache Herkunft, Stand in Prozent und die fehlenden Texte. Die Dateien liegen in
+  `config/languages` und gehören zur Sicherung.
+- **Prüfung beim Hochladen:** Platzhalter und HTML müssen wie im Original sein, sonst wird der Text abgelehnt und aufgelistet.
+- **Namen werden nie übersetzt:** Eine Aufgabe „Sicherung“ heißt in jeder Sprache so, auch innerhalb von Meldungen.
+- **Behoben:** Über 150 Texte, die in den anderen Sprachen noch deutsch erschienen, sind jetzt übersetzt.
+- **Geändert:** Ohne eigene Wahl zeigt die Oberfläche das Datum passend zur Sprache (Deutsch 27.12.2026, Spanisch, Französisch und
+  Italienisch 27/12/2026, Englisch 2026-12-27). Logs, API und MCP behalten ihr Format, Benachrichtigungen ändern sich nur, wenn du
+  eine Schreibweise auswählst.
+- **API und MCP:** `list_languages`, `list_missing_texts`, `get_language_file`, `upload_language`, `delete_language`; `set_language`
+  und die Benutzer-Funktionen kennen auch browser, `date_format` und `time_format`. Neues Recht `system.languages`.
+- **Tests** schlagen fehl, sobald ein neuer Text in einer mitgelieferten Sprache fehlt.
+
 ## 1.63.0 – 2026-12-27
 **KI-Programme sicher verbinden, schlanker MCP-Server, bequemere Tabellen**
 - **Anmelden statt Schlüssel kopieren (OAuth):** Im KI-Programm nur noch die Adresse `…/mcp` eintragen, sich mit 2FA oder

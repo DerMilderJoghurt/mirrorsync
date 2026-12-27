@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1 mirroring with a web GUI and schedules
 
-Version **1.63.0** · Changes: [CHANGELOG.md](CHANGELOG.md) · [Deutsche Version](README.de.md)
+Version **1.64.0** · Changes: [CHANGELOG.md](CHANGELOG.md) · [Deutsche Version](README.de.md)
 
 A Docker container that **mirrors folders one-way, 1:1** (like FreeFileSync "Mirror"):
 the destination becomes an exact copy of the source, including deletions. The sync engine is
@@ -44,7 +44,7 @@ and many more work, in any combination (e.g. SMB → WebDAV). Two-way sync is av
 - [Folder structure preview (since 1.43.0)](#folder-structure-preview-since-1430)
 - [Only specific files and folders](#only-specific-files-and-folders)
 - [Verify and protect (since 1.52.0)](#verify-and-protect-since-1520)
-- **New in:** [1.63.0](#new-in-1630) · [1.62.6](#new-in-1626) · [1.62.5](#new-in-1625) · [1.62.4](#new-in-1624) · [1.62.3](#new-in-1623) · [1.62.2](#new-in-1622) · [1.62.1](#new-in-1621) · [1.62.0](#new-in-1620) · [1.61.4](#new-in-1614) · [1.61.3](#new-in-1613) · [1.61.2](#new-in-1612) · [1.61.1](#new-in-1611) · [1.61.0](#new-in-1610) · [1.60.8](#new-in-1608) · [1.60.7](#new-in-1607) · [1.60.6](#new-in-1606) · [1.60.5](#new-in-1605) · [1.60.4](#new-in-1604) · [1.60.3](#new-in-1603) · [1.60.2](#new-in-1602) · [1.60.1](#new-in-1601) · [1.60.0](#new-in-1600) · [1.59.0](#new-in-1590) · [1.58.0](#new-in-1580)
+- **New in:** [1.64.0](#new-in-1640) · [1.63.0](#new-in-1630) · [1.62.6](#new-in-1626) · [1.62.5](#new-in-1625) · [1.62.4](#new-in-1624) · [1.62.3](#new-in-1623) · [1.62.2](#new-in-1622) · [1.62.1](#new-in-1621) · [1.62.0](#new-in-1620) · [1.61.4](#new-in-1614) · [1.61.3](#new-in-1613) · [1.61.2](#new-in-1612) · [1.61.1](#new-in-1611) · [1.61.0](#new-in-1610) · [1.60.8](#new-in-1608) · [1.60.7](#new-in-1607) · [1.60.6](#new-in-1606) · [1.60.5](#new-in-1605) · [1.60.4](#new-in-1604) · [1.60.3](#new-in-1603) · [1.60.2](#new-in-1602) · [1.60.1](#new-in-1601) · [1.60.0](#new-in-1600) · [1.59.0](#new-in-1590) · [1.58.0](#new-in-1580)
 - [Restore test, backup by area (since 1.57.0)](#restore-test-backup-by-area-since-1570)
 - [Settings, multi-select and chains (since 1.56.0)](#settings-multi-select-and-chains-since-1560)
 - [Clearer settings (since 1.55.0)](#clearer-settings-since-1550)
@@ -160,7 +160,7 @@ Changed files are transferred completely (no delta transfer like rsync).
 
 ## Installation
 The ready-made image is in the GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(for amd64 and arm64, e.g. Raspberry Pi). Tags: `latest` (newest version), `1.63.0` (fixed version),
+(for amd64 and arm64, e.g. Raspberry Pi). Tags: `latest` (newest version), `1.64.0` (fixed version),
 `1.40` (newest patch of this version). The image is only published when the version number changes, so
 update checkers such as Dockhand or Watchtower only report an update when there really is a new version.
 
@@ -381,6 +381,11 @@ In the job under **Verify and protect**:
   the last attempt fails as well.
 - **`.nosync`**: if a source folder contains a file `.nosync`, it is skipped; it stays untouched in the destination
   (on for new jobs).
+
+## New in 1.64.0
+- Settings → **Language**: default for everyone or as in the browser, date and time notation, language files to download and upload,
+  progress and missing texts per language. See [Languages](#languages).
+- Every user chooses language, date and time under My account. Names of jobs, users and folders are never translated.
 
 ## New in 1.63.0
 - Connect AI programs by signing in (OAuth with 2FA and role), lean MCP server with search, plan and confirmation, guides for 13
@@ -1306,18 +1311,18 @@ The interface, error messages, API and MCP texts and the default notification te
 
 - **During setup** the system language is chosen (preselected: English). Existing installations keep German
   after the update.
-- Change the **system language**: Settings → General → Language. It applies to the login page, notifications
-  and all users without their own choice.
-- **Own language:** every user under **My account** → Language.
+- Settings → **Language** (since 1.64.0) sets the **default language** for notifications, reports and everyone without their own
+  choice, optionally the language of the browser, and the notation of date and time.
+- **Own choice:** every user picks language, date and time under **My account**. The login page has a switcher too.
 - **API and MCP** respond in the language from `?lang=xx` or the `Accept-Language` header, otherwise in the
   key's language (default: same as the user it belongs to), otherwise in English.
 - Self-written texts (names, custom templates) and run logs stay as they are.
 
-**Add another language:** copy `app/i18n/en.json`, e.g. to `app/i18n/nl.json`, add
-`"_meta": {"name": "Nederlands", "code": "nl"}` at the top and translate the values (the keys on the left are
-the original German text and stay unchanged). Placeholders like `{0}`, `{job}`, HTML tags and `{{ … }}` must be
-kept. Missing entries fall back to English. Then rebuild the image, the language appears automatically in all
-selection lists. Pull requests with new languages are welcome.
+**Add or improve a language:** under Settings → Language, download the **empty template** (or the file of an existing language),
+translate the values and upload the file. It applies immediately, without a new image, and is stored in `config/languages`. The
+keys on the left are the original German text and stay unchanged. Placeholders like `{0}`, HTML tags and `{{ … }}` must be the same
+as in the original, otherwise the text is rejected. Missing texts appear in English, otherwise in German. The languages included in
+the image are in `app/i18n/`. Pull requests with new languages are welcome.
 
 ## New version notice (since 1.34.0)
 Regularly (by default once an hour) MirrorSync asks GitHub (`api.github.com`, repository `DerMilderJoghurt/mirrorsync`) whether a newer

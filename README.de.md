@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1-Spiegelung mit Web-GUI und Zeitplänen
 
-Version **1.63.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
+Version **1.64.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
 
 Ein Docker-Container, der Ordner **einweg 1:1 spiegelt** (wie FreeFileSync „Spiegeln"):
 Das Ziel wird exakt wie die Quelle, inklusive Löschungen. Als Sync-Motor dient
@@ -44,7 +44,7 @@ S3, lokale Ordner** und viele mehr, in jeder Kombination (z. B. SMB → WebDAV).
 - [Vorschau der Ordnerstruktur (seit 1.43.0)](#vorschau-der-ordnerstruktur-seit-1430)
 - [Nur einzelne Dateien und Ordner](#nur-einzelne-dateien-und-ordner)
 - [Prüfen und schützen (seit 1.52.0)](#prüfen-und-schützen-seit-1520)
-- **Neu in:** [1.63.0](#neu-in-1630) · [1.62.6](#neu-in-1626) · [1.62.5](#neu-in-1625) · [1.62.4](#neu-in-1624) · [1.62.3](#neu-in-1623) · [1.62.2](#neu-in-1622) · [1.62.1](#neu-in-1621) · [1.62.0](#neu-in-1620) · [1.61.4](#neu-in-1614) · [1.61.3](#neu-in-1613) · [1.61.2](#neu-in-1612) · [1.61.1](#neu-in-1611) · [1.61.0](#neu-in-1610) · [1.60.8](#neu-in-1608) · [1.60.7](#neu-in-1607) · [1.60.6](#neu-in-1606) · [1.60.5](#neu-in-1605) · [1.60.4](#neu-in-1604) · [1.60.3](#neu-in-1603) · [1.60.2](#neu-in-1602) · [1.60.1](#neu-in-1601) · [1.60.0](#neu-in-1600) · [1.59.0](#neu-in-1590) · [1.58.0](#neu-in-1580)
+- **Neu in:** [1.64.0](#neu-in-1640) · [1.63.0](#neu-in-1630) · [1.62.6](#neu-in-1626) · [1.62.5](#neu-in-1625) · [1.62.4](#neu-in-1624) · [1.62.3](#neu-in-1623) · [1.62.2](#neu-in-1622) · [1.62.1](#neu-in-1621) · [1.62.0](#neu-in-1620) · [1.61.4](#neu-in-1614) · [1.61.3](#neu-in-1613) · [1.61.2](#neu-in-1612) · [1.61.1](#neu-in-1611) · [1.61.0](#neu-in-1610) · [1.60.8](#neu-in-1608) · [1.60.7](#neu-in-1607) · [1.60.6](#neu-in-1606) · [1.60.5](#neu-in-1605) · [1.60.4](#neu-in-1604) · [1.60.3](#neu-in-1603) · [1.60.2](#neu-in-1602) · [1.60.1](#neu-in-1601) · [1.60.0](#neu-in-1600) · [1.59.0](#neu-in-1590) · [1.58.0](#neu-in-1580)
 - [Wiederherstellungs-Test, Sicherung nach Bereichen (seit 1.57.0)](#wiederherstellungs-test-sicherung-nach-bereichen-seit-1570)
 - [Einstellungen, Mehrfachauswahl und Ketten (seit 1.56.0)](#einstellungen-mehrfachauswahl-und-ketten-seit-1560)
 - [Übersichtliche Einstellungen (seit 1.55.0)](#übersichtliche-einstellungen-seit-1550)
@@ -160,7 +160,7 @@ Geänderte Dateien werden komplett neu übertragen (kein Delta wie bei rsync).
 
 ## Installation
 Das fertige Image liegt in der GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.63.0` (feste Version),
+(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.64.0` (feste Version),
 `1.40` (neuester Patch dieser Version). Das Image wird nur veröffentlicht, wenn sich die Versionsnummer ändert.
 Update-Prüfer wie Dockhand oder Watchtower melden deshalb nur dann ein Update, wenn es wirklich eine neue Version gibt.
 
@@ -386,6 +386,11 @@ In der Aufgabe unter **Prüfen und schützen**:
   erst, wenn auch der letzte Versuch scheitert.
 - **`.nosync`**: Liegt in einem Ordner der Quelle eine Datei `.nosync`, wird er übersprungen; im Ziel bleibt er
   unberührt (bei neuen Aufgaben an).
+
+## Neu in 1.64.0
+- Einstellungen → **Sprache**: Vorgabe für alle oder wie im Browser, Schreibweise von Datum und Uhrzeit, Sprachdateien herunterladen
+  und hochladen, Stand und fehlende Texte je Sprache. Siehe [Sprachen](#sprachen).
+- Jeder Benutzer wählt Sprache, Datum und Uhrzeit unter Mein Konto. Namen von Aufgaben, Benutzern und Ordnern werden nie übersetzt.
 
 ## Neu in 1.63.0
 - KI-Programme per Anmeldung verbinden (OAuth mit 2FA und Rolle), schlanker MCP-Server mit Suche, Plan und Bestätigung, Anleitungen
@@ -1330,18 +1335,18 @@ auf **Englisch, Deutsch, Spanisch, Italienisch und Französisch**.
 
 - **Bei der Einrichtung** wird die Systemsprache gewählt (vorausgewählt: Englisch). Bestehende Installationen
   behalten nach dem Update Deutsch.
-- **Systemsprache** ändern: Einstellungen → Allgemein → Sprache. Sie gilt für die Anmeldeseite,
-  Benachrichtigungen und alle Benutzer ohne eigene Auswahl.
-- **Eigene Sprache:** jeder Benutzer unter **Mein Konto** → Sprache.
+- Einstellungen → **Sprache** (seit 1.64.0) legt die **Standardsprache** für Benachrichtigungen, Berichte und alle ohne eigene
+  Auswahl fest, auf Wunsch die Sprache des Browsers, und die Schreibweise von Datum und Uhrzeit.
+- **Eigene Auswahl:** Jeder Benutzer wählt Sprache, Datum und Uhrzeit unter **Mein Konto**. Auch die Anmeldeseite hat eine Auswahl.
 - **API und MCP** antworten in der Sprache aus `?lang=xx` oder dem Header `Accept-Language`, sonst in der
   Sprache des Keys (Standard: wie der Benutzer, dem er gehört), sonst auf Englisch.
 - Selbst geschriebene Texte (Namen, eigene Vorlagen) und die Lauf-Logs bleiben, wie sie sind.
 
-**Weitere Sprache hinzufügen:** `app/i18n/en.json` kopieren, z. B. als `app/i18n/nl.json`, oben
-`"_meta": {"name": "Nederlands", "code": "nl"}` eintragen und die Werte übersetzen (die Schlüssel links sind der
-deutsche Originaltext und bleiben unverändert). Platzhalter wie `{0}`, `{job}`, HTML-Tags und `{{ … }}` müssen
-erhalten bleiben. Fehlt ein Eintrag, erscheint Englisch. Danach Image neu bauen, die Sprache erscheint
-automatisch in allen Auswahllisten.
+**Sprache hinzufügen oder verbessern:** Unter Einstellungen → Sprache die **leere Vorlage** (oder die Datei einer vorhandenen
+Sprache) herunterladen, die Werte übersetzen und hochladen. Sie gilt sofort, ohne neues Image, und liegt in `config/languages`. Die
+Schlüssel links sind der deutsche Originaltext und bleiben unverändert. Platzhalter wie `{0}`, HTML-Tags und `{{ … }}` müssen wie im
+Original sein, sonst wird der Text abgelehnt. Fehlende Texte erscheinen auf Englisch, sonst auf Deutsch. Die mitgelieferten Sprachen
+liegen in `app/i18n/`.
 - Zurück auf eine Version vor 1.18.0: die Dateien aus `config/json-backup/` zurück nach `config/` legen.
 
 ## Hinweis auf neue Versionen (seit 1.34.0)

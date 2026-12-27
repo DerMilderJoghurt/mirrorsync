@@ -60,7 +60,7 @@ setTimeout(go,n*1000)})();</script>
 <dt>Nächster Lauf</dt><dd>{{ j.next }}</dd>{% if j.forecast and j.active %}<dt>Vorhersage</dt><dd>{{ j.forecast.text }}</dd>{% endif %}</dl>{% endif %}
 </div>{% endfor %}</div>
 {% if d.remotes %}<h3>Speicherorte</h3><div class="rem">{% for r in d.remotes %}<span title="{{ r.text }}{% if r.checked_text %} · {{ _('geprüft {0}', r.checked_text) }}{% endif %}"><i class="dot {{ r.light }}"></i>{{ r.name }}<small>{{ r.text }}{% if r.ms is not none %} · {{ r.ms }} ms{% endif %}</small></span>{% endfor %}</div>{% endif %}
-<div class="foot"><span id="upd">{{ _("Stand: {0}", d.time[11:19]) }} · {{ _("lädt alle {0} s neu", d.refresh) }}</span><span>MirrorSync {{ d.version }}</span></div>""",
+<div class="foot"><span id="upd">{{ _("Stand: {0}", d.time|hm(true)) }} · {{ _("lädt alle {0} s neu", d.refresh) }}</span><span>MirrorSync {{ d.version }}</span></div>""",
 
 # ------------------------------------------------------------------ Einstellungen: Statusseite
 "statuspage_settings.html": r"""{% extends "base.html" %}{% block title %}Einstellungen{% endblock %}{% block body %}{% include "tabs.html" %}

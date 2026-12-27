@@ -265,7 +265,7 @@ document.getElementById('dg').innerHTML=D.jobs.length?'<svg viewBox="0 0 '+W+' '
 <div class="hgrid">{% for r in data.remotes %}<div class="card"><h3 style="margin:0 0 4px">{{ r.remote }} <small class="mut">{{ r.type }}</small></h3>
 <div class="hk"><span>Erreichbar</span><b class="{{ 'fehler' if r.avail is not none and r.avail < 95 else ('ok' if r.avail is not none else '') }}">{{ (r.avail ~ " %") if r.avail is not none else "–" }}</b>
 <span>Antwortzeit (Mittel)</span><b>{{ (r.avg_ms ~ " ms") if r.avg_ms is not none else "–" }}</b>
-<span>Zuletzt</span><b>{% if r.last %}{{ "✓" if r.last.ok else "✗" }} {{ r.last.ms }} ms · {{ r.last.at[11:16] }}{% else %}–{% endif %}</b>
+<span>Zuletzt</span><b>{% if r.last %}{{ "✓" if r.last.ok else "✗" }} {{ r.last.ms }} ms · {{ r.last.at|hm }}{% else %}–{% endif %}</b>
 <span>Abgebrochene Läufe</span><b class="{{ 'fehler' if r.failures }}">{{ r.failures }}</b><span>Messungen</span><b>{{ r.checks }}</b></div>
 <div class="hbars" title="Erreichbarkeit je Tag">{% for d in r.days %}<i class="{{ '' if d.avail is none else ('g' if d.avail >= 99 else ('y' if d.avail >= 90 else 'r')) }}" style="height:{{ 6 + ((d.avail or 0) * 0.36)|int }}px" title="{{ d.day }}: {{ (d.avail ~ ' %') if d.avail is not none else _('keine Messung') }}{{ (' · ' ~ d.ms ~ ' ms') if d.ms }}"></i>{% endfor %}</div>
 {% set pts = r.recent %}{% if pts|length > 1 %}{% set mx = (pts|map(attribute='ms')|max) or 1 %}<svg class="hspark" viewBox="0 0 {{ pts|length }} 46" preserveAspectRatio="none"><polyline fill="none" stroke="var(--acc)" stroke-width="1.5" vector-effect="non-scaling-stroke" points="{% for p in pts %}{{ loop.index0 }},{{ 44 - (p.ms / mx * 40)|round(1) }} {% endfor %}"/></svg><small class="mut">Antwortzeit der letzten Messungen (höchstens {{ mx }} ms)</small>{% endif %}
@@ -287,7 +287,7 @@ document.getElementById('dg').innerHTML=D.jobs.length?'<svg viewBox="0 0 '+W+' '
 <div class="tgrid">{% for key, title, fmt in [("duration", "Dauer", "s"), ("bytes", "Übertragene Daten", "b"), ("copied", "Kopierte Dateien", "n"), ("deleted", "Gelöschte Dateien", "n")] %}
 <div class="card tch"><b>{{ title }}</b>{% set mx = (data.points|map(attribute=key)|max) or 1 %}
 <svg viewBox="0 0 {{ data.points|length * 10 }} 160" preserveAspectRatio="none">{% for p in data.points %}{% set h = (p[key] / mx * 150)|round(1) %}<a href="/job/{{ job_id }}/run/{{ p.run }}"><rect x="{{ loop.index0 * 10 + 1 }}" y="{{ 158 - h }}" width="8" height="{{ h + 2 }}" class="{{ p.status if p.status in ('ok','fehler','abgebrochen','gestoppt') else 'other' }}"><title>{{ p.start }} · {{ p[key]|hbytes if fmt == 'b' else (p[key] ~ (' s' if fmt == 's' else '')) }}</title></rect></a>{% endfor %}</svg>
-<small class="mut">{{ _("höchstens {0}", mx|hbytes if fmt == "b" else (mx ~ (" s" if fmt == "s" else ""))) }} · {{ data.points[0].start[:10] }} – {{ data.points[-1].start[:10] }}</small></div>{% endfor %}</div>{% endif %}
+<small class="mut">{{ _("höchstens {0}", mx|hbytes if fmt == "b" else (mx ~ (" s" if fmt == "s" else ""))) }} · {{ data.points[0].start|dtdate }} – {{ data.points[-1].start|dtdate }}</small></div>{% endfor %}</div>{% endif %}
 <div class="card"><h2>Speicherplatz-Vorhersage</h2>
 {% if not forecast %}<p class="mut">Für eine Vorhersage braucht die Aufgabe einen Speicherverlauf (Aufgabe → Prüfen und schützen → Platzbedarf messen).</p>{% endif %}
 {% for f in forecast %}<div style="margin:8px 0"><b>{{ f.label }}</b> <small class="mut">{{ f.dest }}</small><br>
@@ -309,8 +309,8 @@ document.getElementById('dg').innerHTML=D.jobs.length?'<svg viewBox="0 0 '+W+' '
 <div style="flex:1 1 180px"><label for="tlq">Suchen</label><input type="search" name="q" id="tlq" value="{{ q }}"></div><div style="flex:0 0 auto"><button class="btn pri">Filtern</button></div></div></form>
 <div class="card" style="padding:6px 8px">{% if not rows %}<div class="empty">Keine Einträge.</div>{% else %}
 <table><tr><th>Zeit</th><th>Art</th><th>Ereignis</th><th class="hide-sm">Wer</th></tr>{% set ns = namespace(day="") %}
-{% for r in rows %}{% if r.ts[:10] != ns.day %}{% set ns.day = r.ts[:10] %}<tr class="tsep"><td colspan="4" style="background:var(--bd);font-weight:600;padding:4px 10px">{{ r.ts[8:10] }}.{{ r.ts[5:7] }}.{{ r.ts[:4] }}</td></tr>{% endif %}
-<tr><td style="white-space:nowrap"><small>{{ r.ts[11:16] }}</small></td><td><span class="tag {{ {'ok':'ok','err':'fehler','warn':'gestoppt'}.get(r.level, '') }}">{{ {"run":"Lauf","login":"Anmeldung","change":"Änderung","update":"Update","notice":"Meldung"}[r.kind] }}</span></td>
+{% for r in rows %}{% if r.ts[:10] != ns.day %}{% set ns.day = r.ts[:10] %}<tr class="tsep"><td colspan="4" style="background:var(--bd);font-weight:600;padding:4px 10px">{{ r.ts|dtdate }}</td></tr>{% endif %}
+<tr><td style="white-space:nowrap"><small>{{ r.ts|hm }}</small></td><td><span class="tag {{ {'ok':'ok','err':'fehler','warn':'gestoppt'}.get(r.level, '') }}">{{ {"run":"Lauf","login":"Anmeldung","change":"Änderung","update":"Update","notice":"Meldung"}[r.kind] }}</span></td>
 <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.text %}<br><small class="mut">{{ r.text }}</small>{% endif %}</td><td class="hide-sm"><small>{{ r.who }}</small></td></tr>{% endfor %}</table>{% endif %}</div>
 <p class="hint">Jede Art nur mit dem passenden Recht: Läufe mit „Logs ansehen“, Anmeldungen mit „Benutzer ansehen“, Änderungen und Updates mit „Audit-Log ansehen“. Höchstens 300 Einträge, neueste zuerst.</p>
 {% endblock %}""",
@@ -363,7 +363,7 @@ $('tml').onchange=poll;if($('tml').value)poll()})();</script>
 <div class="hint">Teilwort, Groß- und Kleinschreibung egal. <code>*</code> und <code>?</code> sind Platzhalter. Gesucht wird im Index, nicht live auf den Servern.</div></form>
 {% if q %}<div class="card" style="padding:6px 8px">{% if not results %}<div class="empty">{{ _("Nichts gefunden für „{0}“.", q) }}</div>{% else %}
 <table><tr><th>Name</th><th class="hide-sm">Ordner</th><th class="hide-sm">Größe</th><th class="hide-sm">Geändert</th><th></th></tr>
-{% for r in results %}<tr><td>{{ "📁" if r.dir else "📄" }} {{ r.name }}<br><small class="mut">{{ r.loc }}</small></td><td class="hide-sm"><small>{{ r.folder or "/" }}</small></td><td class="hide-sm"><small>{{ "" if r.dir else r.size|hbytes }}</small></td><td class="hide-sm"><small>{{ r.mtime[:16]|replace("T", " ") }}</small></td>
+{% for r in results %}<tr><td>{{ "📁" if r.dir else "📄" }} {{ r.name }}<br><small class="mut">{{ r.loc }}</small></td><td class="hide-sm"><small>{{ r.folder or "/" }}</small></td><td class="hide-sm"><small>{{ "" if r.dir else r.size|hbytes }}</small></td><td class="hide-sm"><small>{{ r.mtime[:16]|dt }}</small></td>
 <td style="text-align:right"><a class="btn sm" href="/files?loc={{ r.loc|urlencode }}&path={{ (r.path if r.dir else r.folder)|urlencode }}">Öffnen</a></td></tr>{% endfor %}</table>
 {% if results|length >= 500 %}<p class="hint">Es werden höchstens 500 Treffer gezeigt. Suche genauer.</p>{% endif %}{% endif %}</div>{% endif %}
 <div class="card"><h2>Index</h2>
@@ -399,7 +399,7 @@ $('tml').onchange=poll;if($('tml').value)poll()})();</script>
 {% else %}<form method="post" action="/files/cleanup/apply" data-nodirty onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Die ausgewählten Einträge endgültig löschen?') }}"><input type="hidden" name="loc" value="{{ loc }}"><input type="hidden" name="path" value="{{ path }}">
 <p>{{ _("{0} Einträge gefunden ({1}).", scan["items"]|length, scan["items"]|sum(attribute='size')|hbytes) }} <label class="check" style="display:inline-flex;margin-left:12px"><input type="checkbox" onchange="document.querySelectorAll('.clp').forEach(c=>c.checked=this.checked)" checked> alle</label></p>
 <div style="max-height:50vh;overflow:auto"><table><tr><th></th><th>Pfad</th><th>Art</th><th class="hide-sm">Größe</th><th class="hide-sm">Geändert</th></tr>
-{% for x in scan["items"][:3000] %}<tr><td><input type="checkbox" class="clp" name="p" value="{{ x.path }}" checked></td><td><code>{{ x.path }}</code></td><td><small>{{ {"empty":"leerer Ordner","partial":"abgebrochen","temp":"Temp-Datei"}[x.kind] }}</small></td><td class="hide-sm"><small>{{ x.size|hbytes if x.size else "" }}</small></td><td class="hide-sm"><small>{{ x.mtime|replace("T", " ") }}</small></td></tr>{% endfor %}</table></div>
+{% for x in scan["items"][:3000] %}<tr><td><input type="checkbox" class="clp" name="p" value="{{ x.path }}" checked></td><td><code>{{ x.path }}</code></td><td><small>{{ {"empty":"leerer Ordner","partial":"abgebrochen","temp":"Temp-Datei"}[x.kind] }}</small></td><td class="hide-sm"><small>{{ x.size|hbytes if x.size else "" }}</small></td><td class="hide-sm"><small>{{ x.mtime|dt }}</small></td></tr>{% endfor %}</table></div>
 {% if scan["items"]|length > 3000 %}<p class="hint">{{ _("Gezeigt werden die ersten 3000 von {0}.", scan["items"]|length) }}</p>{% endif %}
 <p><button class="btn del">Ausgewählte löschen</button></p></form>{% endif %}</div>{% endif %}
 {% if logs %}<form method="post" action="/files/cleanup/logs" data-nodirty class="card" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Alte Lauf-Logs endgültig löschen?') }}"><h2>Alte Logs von MirrorSync</h2>
@@ -497,7 +497,7 @@ async function load(p){PATH=p;const L=document.getElementById('sb_list');L.inner
   document.querySelectorAll('#sb_crumb a').forEach(a=>a.onclick=e=>{e.preventDefault();load(decodeURIComponent(a.dataset.p))});
   let d;try{d=await (await fetch('/job/'+encodeURIComponent(JID)+'/snapshots/ls?snap='+SNAP+'&path='+encodeURIComponent(p),{headers:{Accept:'application/json'}})).json()}catch(e){d={ok:false,error:String(e)}}
   if(!d.ok){L.innerHTML='<div class="msg err">'+esc(d.error)+'</div>';return}
-  L.innerHTML=d.items.length?'<table>'+d.items.map(x=>'<tr><td>'+(x.dir?'📁 <a href="#" data-d="'+esc(x.path)+'">'+esc(x.name)+'</a>':'📄 '+esc(x.name))+'</td><td class="hide-sm"><small>'+(x.dir?'':B(x.size))+'</small></td><td class="hide-sm"><small>'+esc(x.mtime)+'</small></td><td style="text-align:right;white-space:nowrap">'+
+  L.innerHTML=d.items.length?'<table>'+d.items.map(x=>'<tr><td>'+(x.dir?'📁 <a href="#" data-d="'+esc(x.path)+'">'+esc(x.name)+'</a>':'📄 '+esc(x.name))+'</td><td class="hide-sm"><small>'+(x.dir?'':B(x.size))+'</small></td><td class="hide-sm"><small>'+esc(msDt(x.mtime))+'</small></td><td style="text-align:right;white-space:nowrap">'+
     (x.dir?'':'<a class="btn sm" href="/job/'+encodeURIComponent(JID)+'/snapshots/download?snap='+SNAP+'&path='+encodeURIComponent(x.path)+'">↓</a> ')+'<button type="button" class="btn sm" data-r="'+esc(x.path)+'">↩</button></td></tr>').join('')+'</table>':'<div class="empty">'+'Leer.'+'</div>';
   L.querySelectorAll('[data-d]').forEach(a=>a.onclick=e=>{e.preventDefault();load(a.dataset.d)});
   L.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>snapRestore(SNAP,document.getElementById('sb_t').textContent,b.dataset.r))}</script>

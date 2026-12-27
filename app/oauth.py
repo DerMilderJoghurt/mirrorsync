@@ -500,7 +500,7 @@ def access_for(c, u):
 
 
 def lang_of():
-    return (core.store.get(g.get("owner")) or {}).get("lang") or core.i18n.default_lang
+    return core.i18n.user_choice((core.store.get(g.get("owner")) or {}).get("lang")) or core.i18n.default_lang
 
 
 # ---------------------------------------------------------------- Anzeige

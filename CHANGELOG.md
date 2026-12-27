@@ -3,6 +3,23 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.64.0 – 2026-12-27
+**Languages: own page, own language files, date and time notation**
+- **Settings → Language:** default language for everyone, optionally "as in the browser", and the notation of date and time with
+  an example (e.g. 27.12.2026, 27/12/2026, 12/27/2026 or 2026-12-27, 24 or 12 hours).
+- **My account:** every user chooses language, date and time. The browser remembers the choice made on the login page.
+- **Language files without a new image:** download, change and upload any language, or start a new one from an empty template.
+  The table shows origin, progress in percent and the missing texts of each language. Files are stored in `config/languages`
+  and are part of the backup.
+- **Check on upload:** placeholders and HTML must be the same as in the original, otherwise the text is rejected and listed.
+- **Names are never translated:** a job called "Sicherung" keeps its name in every language, also inside messages.
+- **Fixed:** more than 150 texts that still appeared in German in the other languages are now translated.
+- **Changed:** without an own choice, the interface now shows dates to match the language (German 27.12.2026, Spanish, French and
+  Italian 27/12/2026, English 2026-12-27). Logs, API and MCP keep their format; notifications only change if you choose a notation.
+- **API and MCP:** `list_languages`, `list_missing_texts`, `get_language_file`, `upload_language`, `delete_language`; `set_language`
+  and the user functions also know browser, `date_format` and `time_format`. New permission `system.languages`.
+- **Tests** fail as soon as a new text is missing in one of the included languages.
+
 ## 1.63.0 – 2026-12-27
 **Connect AI programs securely, lean MCP server, more convenient tables**
 - **Sign in instead of copying a key (OAuth):** in the AI program just enter the address `…/mcp`, sign in with 2FA or a

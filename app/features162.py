@@ -260,7 +260,7 @@ def emergency_pdf(job_ids=None, all_remotes=False, blanks=True):
     jobs = core.load_jobs()
     sel = [(jid, j) for jid, j in sorted(jobs.items(), key=lambda kv: kv[1].get("name", "").lower())
            if (job_ids is None or jid in job_ids) and (not core.has_request_context() or g.access.job_ok(jid, j))]
-    now = datetime.datetime.now().strftime("%d.%m.%Y %H:%M")
+    now = core.datefmt.full(datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     d = pdf.Doc(footer=_t("MirrorSync {0} · Notfallblatt · erstellt am {1}", core.VERSION, now))
     d.title(_t("Notfallblatt: Daten ohne MirrorSync wiederherstellen"))
     d.text(_t("Erstellt am {0} mit MirrorSync {1}. Ausdrucken und zusammen mit den Passwörtern sicher aufbewahren (z. B. im Tresor oder bei einer Vertrauensperson).", now, core.VERSION), color="mut")

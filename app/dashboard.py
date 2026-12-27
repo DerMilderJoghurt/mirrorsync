@@ -10,6 +10,8 @@ import datetime
 import math
 import secrets
 
+import datefmt
+
 COLS, MAX_H, MAX_TILES = 12, 24, 40
 
 VIEWS = {"number": "Zahl", "spark": "Zahl mit Verlauf", "list": "Liste", "bar": "Balken", "stacked": "Gestapelte Balken pro Tag",
@@ -434,7 +436,7 @@ def _buckets(days, now):
         start = now.replace(minute=0, second=0, microsecond=0) - datetime.timedelta(hours=23)
         return start, datetime.timedelta(hours=1), 24, [(start + datetime.timedelta(hours=i)).strftime("%H:00") for i in range(24)]
     start = (now - datetime.timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return start, datetime.timedelta(days=1), days, [(start + datetime.timedelta(days=i)).strftime("%d.%m.") for i in range(days)]
+    return start, datetime.timedelta(days=1), days, [datefmt.day(start + datetime.timedelta(days=i)) for i in range(days)]
 
 
 def _bucketize(rows, tkey, start, step, n):
@@ -564,7 +566,7 @@ def _heatmap(src, rows, days, now, tr, status_text):
         st = "fehler" if states & {"fehler", "fail"} else "warn" if "gestoppt" in states else ("ok" if src != "audit" else "info") if g else "none"
         level = 0 if not g else min(4, 1 + int(3 * len(g) / mx))
         bad = sum(1 for r in g if _state_key(src, r) in ("fehler", "fail"))
-        cells.append({"state": st, "level": level, "date": day.strftime("%d.%m.%Y"), "n": len(g), "bad": bad,
+        cells.append({"state": st, "level": level, "date": datefmt.date(day), "n": len(g), "bad": bad,
                       "month": day.strftime("%m") if day.day <= 7 and day.weekday() == 0 else ""})
     weeks = math.ceil(len(cells) / 7)
     return {"cells": cells, "weeks": weeks, "noun": tr(SOURCES[src].get("noun", "")), "bad_label": tr("davon Fehler"),
@@ -603,7 +605,7 @@ def _timeline(rows, days, now, tr, status_text):
             width = max(0.6, min(100 - left, ((e - max(s, t0)).total_seconds()) / span * 100))
             out.append({"left": round(left, 2), "width": round(width, 2), "status": r.get("status"), "overlap": ov,
                         "color": PIE_STATUS.get(r.get("status"), "var(--acc)"), "link": r.get("link", ""),
-                        "title": f"{r.get('name', '')}: {s:%d.%m. %H:%M:%S} – {e:%H:%M:%S} ({human_dur(r.get('duration'))}) · {r.get('status_text', '')}"
+                        "title": f"{r.get('name', '')}: {datefmt.day(s)} {datefmt.hm(s, True)} – {datefmt.hm(e, True)} ({human_dur(r.get('duration'))}) · {r.get('status_text', '')}"
                                  + (" · " + tr("überschneidet sich mit einer anderen Aufgabe") if ov else "")})
         lanes[key]["bars"] = out
     ticks = []
@@ -612,13 +614,13 @@ def _timeline(rows, days, now, tr, status_text):
         for h in range(0, 24, 3):
             t = first + datetime.timedelta(hours=h)
             if t < now:
-                ticks.append({"left": round((t - t0).total_seconds() / span * 100, 2), "label": t.strftime("%H:%M")})
+                ticks.append({"left": round((t - t0).total_seconds() / span * 100, 2), "label": datefmt.hm(t)})
     else:
         stepd = max(1, math.ceil(days / 7))
         first = (t0 + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         t = first
         while t < now:
-            ticks.append({"left": round((t - t0).total_seconds() / span * 100, 2), "label": t.strftime("%d.%m.")})
+            ticks.append({"left": round((t - t0).total_seconds() / span * 100, 2), "label": datefmt.day(t)})
             t += datetime.timedelta(days=stepd)
     return {"lanes": [lanes[k] for k in sorted(order, key=lambda k: lanes[k]["name"].lower())], "ticks": ticks, "overlaps": overlaps,
             "overlap_text": tr("Überschneidungen"), "empty": not runs}

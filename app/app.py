@@ -59,7 +59,10 @@ import sharelinks
 import ffsimport
 import pdfreport
 import geoip
+import datefmt
 import i18n
+import langfiles
+import uirules
 import monitor
 import remote_exec
 import wol
@@ -132,6 +135,7 @@ class I18nLoader(BaseLoader):
         src = TEMPLATES[base]
         if lang != i18n.SOURCE:
             src = i18n.translate_source(src, i18n.catalog_for(lang))
+        src = uirules.apply(base, src)
         src = TPL_REF.sub(lambda m: f"{m.group(1)}{m.group(2)}{lang}::{m.group(3)}{m.group(2)}", src)
         return src, None, lambda: True
 
@@ -161,21 +165,93 @@ def _flash_err(text):
         g.central_err = text
 
 
+LANG_COOKIE = "ms_lang"
+
+
 def _req_lang():
-    """Sprache der aktuellen Anfrage: Benutzerkonto > Auswahl auf der Anmeldeseite > Systemsprache."""
+    """Sprache der aktuellen Anfrage: Benutzerkonto > Auswahl auf der Anmeldeseite (merkt sich der Browser) >
+    Sprache des Browsers, wenn das die Vorgabe ist > Systemsprache."""
     if not has_request_context():
         return None
-    for v in (g.get("user_lang"), session.get("lang") if not g.get("user") else None):
-        if v and i18n.valid(v):
-            return v
+    if g.get("user_lang") and i18n.valid(g.user_lang):
+        return g.user_lang
+    if not g.get("user"):
+        for v in (session.get("lang"), request.cookies.get(LANG_COOKIE)):
+            if v and i18n.valid(v):
+                return v
+        if not request.path.startswith(("/api/", "/mcp")):
+            if "browser_lang" not in g:
+                g.browser_lang = i18n.from_header(request.headers.get("Accept-Language")) if load_settings().get("language_browser") else None
+            return g.browser_lang
     return None
 
 
+def _account_lang(u):
+    """Sprache aus dem Benutzerkonto als feste Sprache: "" = Vorgabe fuer alle (die "wie im Browser" heissen kann)."""
+    want = u.get("lang") or ("browser" if load_settings().get("language_browser") else "")
+    return i18n.user_choice(want, request.headers.get("Accept-Language"))
+
+
+def _system_dates():
+    s = load_settings()
+    return s.get("date_format") or "", s.get("time_format") or ""
+
+
+def _req_dates():
+    """Schreibweise von Datum und Uhrzeit: Benutzerkonto > Vorgabe fuer alle. Leer = passend zur Sprache."""
+    if not has_request_context():
+        return _system_dates()
+    if "date_style" not in g:
+        d, t = _system_dates()
+        u = (store.load().get(g.user) or {}) if g.get("user") and not g.get("api_key") else {}
+        cd, _, ct = request.headers.get("X-MirrorSync-Dates", "").partition("|") if g.get("central") else ("", "", "")
+        g.date_style = (cd or u.get("date_format") or d, ct or u.get("time_format") or t)
+    return g.date_style
+
+
+_names_cache = {"at": 0.0, "names": frozenset()}
+
+
+def _data_names():
+    """Alle Namen, die Benutzer vergeben haben. Sie werden nie uebersetzt, auch nicht innerhalb einer Meldung."""
+    now = time.monotonic()
+    if now - _names_cache["at"] > 5 or not _names_cache["at"]:
+        out = set(store.load()) | set(_remotes_snapshot())
+        for j in load_jobs().values():
+            out.add(j.get("name", ""))
+            out.update(j.get("tags") or [])
+        for ns in ("group", "apikey"):
+            out.update(x.get("name", "") for x in DB.get_map(ns).values() if isinstance(x, dict))
+        out.update(x.get("name", "") for x in list(envs.load().values()) + list(group_store.load().values()) if isinstance(x, dict))
+        out.update(r.get("name", "") for r in role_store.load().values() if not r.get("builtin"))
+        out.discard("")
+        _names_cache.update(at=now, names=frozenset(out))
+    return _names_cache["names"]
+
+
+class DataText(str):
+    """Text aus Daten: wird bei der Ausgabe nicht uebersetzt (finalize uebersetzt nur echte str)."""
+
+
+def _as_data(v):
+    return DataText(v) if type(v) is str else v
+
+
+def _as_label(v):
+    return DataText(v) if type(v) is str and v in _data_names() else v
+
+
 i18n.resolver = _req_lang
+i18n.data_names = _data_names
+i18n.CUSTOM_DIR = os.path.join(CONFIG_DIR, "languages")
+i18n.load()
+datefmt.resolver, datefmt.system = _req_dates, _system_dates
 app.jinja_loader = I18nLoader()
 app.jinja_env.finalize = lambda v: i18n.translate(v) if type(v) is str else v
 app.jinja_env.globals.update(_=i18n.t, lang_code=i18n.current, LANGS=i18n.languages,
                              bw_unit=lambda: load_settings().get("bw_unit") or "MB/s")
+app.jinja_env.filters.update(data=_as_data, label=_as_label, dtshort=datefmt.short, dtdate=datefmt.date, hm=datefmt.hm)
+app.jinja_env.globals["DATE_STYLE"] = datefmt.current
 app.jinja_env.filters["regex_cmd"] = lambda h: (re.search(r'rclone authorize "[^\n]*', h or "") or [None])[0]
 app.jinja_env.globals["VERSION"] = VERSION
 app.jinja_env.globals["SELFUPD_OK"] = lambda: selfupdate_possible()
@@ -186,7 +262,7 @@ notify.VERSION = VERSION
 users.CURRENT_VERSION = VERSION
 app.jinja_env.globals["ICON"] = {k: Markup(v) for k, v in ICONS.items()}
 # Hilfe-Tab: passender Abschnitt zur gerade offenen Einstellungsseite
-app.jinja_env.globals["HELP_ANCHOR"] = {"/settings": "#notify", "/settings/general": "#general", "/settings/access": "#access",
+app.jinja_env.globals["HELP_ANCHOR"] = {"/settings": "#notify", "/settings/general": "#general", "/settings/language": "#language", "/settings/access": "#access",
                                         "/settings/security": "#security", "/settings/updates": "#maint", "/settings/restart": "#maint",
                                         "/settings/logs": "#maint", "/settings/monitoring": "#monnet", "/settings/network": "#monnet",
                                         "/settings/api": "#api", "/settings/mcp": "#mcp", "/settings/backup": "#backup", "/users": "#users",
@@ -2949,7 +3025,7 @@ def is_paused(job):
 
 def pause_text(job):
     until = (job.get("paused_until") or "").strip()
-    return "pausiert bis " + _dt(until) if until else "pausiert"
+    return "pausiert bis " + datefmt.full(until) if until else "pausiert"
 
 
 def set_job_paused(job_id, on, by="", hours=0, until=""):
@@ -3592,6 +3668,8 @@ def endpoint_perm():
         return "system.restart"
     if ep == "settings_page":
         return "notify.edit" if post else "notify.view"
+    if ep in ("language_settings", "language_file") and not post and not g.access.has("system.settings") and g.access.has("system.languages"):
+        return "system.languages"   # Sprachdateien verwalten geht auch ohne Recht auf die Einstellungen
     if ep == "maintenance_settings":
         return "system.maintenance" if g.access.has("system.maintenance") else "system.settings"
     if ep == "jobs_bulk":
@@ -3685,7 +3763,7 @@ def _ua(v):
     return " · ".join(x for x in (browser, system) if x) or v[:40]
 
 
-app.jinja_env.filters.update(dt=_dt, ua=_ua)
+app.jinja_env.filters.update(dt=datefmt.full, ua=_ua)
 
 
 @app.before_request
@@ -3732,14 +3810,14 @@ def auth():
         return None
     lang_q = request.args.get("lang")
     if lang_q and i18n.valid(lang_q):
-        session["lang"] = lang_q   # Auswahl auf der Anmelde-/Einrichtungsseite
+        session["lang"] = g.lang_cookie = lang_q   # Auswahl auf der Anmelde-/Einrichtungsseite, der Browser merkt sie sich
     if not store.load():
         # Noch kein Benutzer: Ersteinrichtung erzwingen
         return None if request.path == "/setup" else redirect(url_for("setup"))
     name, u = current_user()
     if name:
         g.user, g.role = name, u["role"]
-        g.user_lang = u.get("lang") or ""
+        g.user_lang = _account_lang(u)
         g.access = make_access(name, u["role"])
     if request.path in PUBLIC:
         return None
@@ -4399,7 +4477,7 @@ def index():
                          schedule_text=cron_text(job.get("schedule", "")),
                          live_text=live_text(job) if trig == "live" else "", is_paused=is_paused(job),
                          pause_text=pause_text(job), window_text=timewin.describe(job.get("window"), i18n.translate),
-                         window_open=(lambda t: t.strftime("%d.%m. %H:%M") if t else "")(timewin.next_open(job.get("window"))) if job.get("window_wait") and job.get("window") else "",
+                         window_open=(lambda t: datefmt.short(t) if t else "")(timewin.next_open(job.get("window"))) if job.get("window_wait") and job.get("window") else "",
                          live_full_text=live_full_text(job) if trig == "live" else "",
                          direction="bisync" if is_bisync(job) else "mirror", tags=job_tags(job), queued=queue_pos(job_id),
                          n_dests=len(extra_dests(job)), size_text=size_text(job), dest_rows=target_status_view(job), restore_text=restore_sched_text(job),
@@ -6346,7 +6424,7 @@ def run_report_pdf(job_id, job, run_id):
                     warns.append(line.rstrip("\n"))
     except OSError:
         pass
-    d = pdfreport.Doc(footer=t("MirrorSync {0} · erstellt am {1}", VERSION, datetime.datetime.now().strftime("%d.%m.%Y %H:%M")))
+    d = pdfreport.Doc(footer=t("MirrorSync {0} · erstellt am {1}", VERSION, datefmt.full(datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))))
     d.title(t("Laufbericht"))
     d.text(job.get("name", job_id), "B", 13, gap=0.6)
     st = entry.get("status") or ("laeuft" if _current_run.get(job_id) == run_id else "")
@@ -7225,22 +7303,13 @@ def _general_page(gpage):
             if f.get("geoip_now"):
                 e = geoip.update(force=True)
                 msg, err = (msg + " GeoIP-Datenbank aktualisiert.", None) if not e else (msg, "GeoIP-Download fehlgeschlagen: " + e)
-    elif request.method == "POST" and request.form.get("section") == "lang":
-        lang = request.form.get("language", "")
-        if not i18n.valid(lang):
-            err = "Unbekannte Sprache."
-        else:
-            s["language"] = lang
-            save_settings(s)
-            i18n.default_lang = lang
-            msg = "Standardsprache gespeichert."
     elif request.method == "POST" and request.form.get("section") == "purge":
         before = (request.form.get("purge_before") or "").strip()
         ts = keep_from_ts(before)
         if not ts:
             err = "Datum bitte als JJJJ-MM-TT angeben."
         else:
-            day = time.strftime("%d.%m.%Y", time.localtime(ts))
+            day = datefmt.full(time.strftime("%Y-%m-%d", time.localtime(ts)))
             if request.form.get("purge_action") == "delete":
                 n, nj = purge_logs_before(ts)
                 msg = i18n.t("{0} Läufe aus {1} Aufgaben gelöscht (gestartet vor dem {2}).", n, nj, day)
@@ -7643,6 +7712,8 @@ def backup_apply():
         bk = backup.auto_backup(DB, CONFIG_DIR, VERSION)
         with _lock:
             n_files = backup.apply(DB, CONFIG_DIR, LOG_DIR, parsed, parts=parts, merge=merge)
+            i18n.load()   # eigene Sprachdateien stecken in der Sicherung
+            app.jinja_env.cache.clear()
     except Exception as e:
         return backup_page(err=f"Import fehlgeschlagen, der bisherige Stand ist unverändert: {e}")
     os.remove(path)
@@ -7653,6 +7724,8 @@ def backup_apply():
               detail=f"aus Version {m.get('version')} vom {m.get('created')}, "
                      + ("alles ersetzt" if full else ("ergänzt: " if merge else "ersetzt: ") + ", ".join(backup.PART_INFO[k][1] for k in parts))
                      + f", {n_files} Dateien, vorher gesichert: config/backups/{os.path.basename(bk)}")
+    lang = load_settings().get("language") or ""
+    i18n.default_lang = lang if i18n.valid(lang) else i18n.DEFAULT
     schedule_all()
     session["flash"] = i18n.t("Import abgeschlossen ({0}): {1}. Der vorherige Stand liegt als Sicherung in config/backups/{2}.",
                               i18n.t("ergänzt") if merge else i18n.t("ersetzt"),
@@ -7994,7 +8067,7 @@ def access_block():
     except ValueError:
         minutes = 0
     n, until = guard.add_block(str(net), note=f.get("note", "").strip(), minutes=max(0, minutes), by=g.user)
-    session["flash_access"] = ("ok", f"{n} gesperrt" + (f" bis {_dt(until)}." if until else " (dauerhaft)."))
+    session["flash_access"] = ("ok", f"{n} gesperrt" + (f" bis {datefmt.full(until)}." if until else " (dauerhaft)."))
     return redirect(back)
 
 
@@ -8484,13 +8557,11 @@ def account():
                 audit_add("user", "Passkey entfernt", g.user, detail=entry.get("name", ""))
                 msg = f"Passkey „{entry.get('name')}“ entfernt."
         if action == "language":
-            lang = request.form.get("language", "")
-            if lang and not i18n.valid(lang):
-                err = "Unbekannte Sprache."
-            else:
-                store.update(g.user, lang=lang)
-                g.user_lang = lang
-                session["flash"] = "Sprache gespeichert."
+            err = langpage.save_account(g.user, {k: request.form[k] for k in ("language", "date_format", "time_format") if k in request.form})
+            if not err:
+                g.user_lang = _account_lang(store.get(g.user))
+                g.pop("date_style", None)
+                session["flash"] = "Sprache und Schreibweise gespeichert."
                 return redirect(url_for("account"))
         if action == "password":
             old, pw, pw2 = (request.form.get(k, "") for k in ("old", "password", "password2"))
@@ -8536,7 +8607,7 @@ def account():
     setup_secret = session.get("totp_setup") if not u.get("totp_enabled") else None
     qr = users.qr_svg(users.otpauth_uri(setup_secret, g.user)) if setup_secret else None
     rp_id, _, pk_problem = _pk_rp()
-    return render_template("account.html", u=u, msg=msg, err=err, codes=codes, setup_secret=setup_secret, qr=qr,
+    return render_template("account.html", my_fmt={"lang": u.get("lang") or "", "date": u.get("date_format") or "", "time": u.get("time_format") or ""}, u=u, msg=msg, err=err, codes=codes, setup_secret=setup_secret, qr=qr,
                            welcome=session.get("welcome"), force_2fa=needs_2fa(u), must_2fa=must_2fa(u), passkeys_list=u.get("passkeys") or [], pk_problem=pk_problem,
                            pk_rp=rp_id,
                            backup_left=len(u.get("backup_codes") or []),
@@ -8870,7 +8941,7 @@ def versions_list(job, side="b", q="", stamp=""):
 
 def _stamp_text(st):
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})$", st or "")
-    return f"{m.group(3)}.{m.group(2)}.{m.group(1)} {m.group(4)}:{m.group(5)}" if m else st
+    return datefmt.full(f"{m.group(1)}-{m.group(2)}-{m.group(3)} {m.group(4)}:{m.group(5)}") if m else st
 
 
 app.jinja_env.filters["stamp"] = _stamp_text
@@ -10138,7 +10209,7 @@ def build_report(days=7, now=None, start=None, parts=None):
                 msg = t("Prüflauf: {0}", verify_text(bad["verify"]))
             if not msg and (bad.get("restore") or {}).get("result") in ("fail", "error"):
                 msg = restore_text(bad["restore"])
-            errs.append("• " + f"{j['name']} ({bad['start'][8:10]}.{bad['start'][5:7]}. {bad['start'][11:16]})" + (f": {msg}" if msg else ""))
+            errs.append("• " + f"{j['name']} ({datefmt.message(bad['start'][:16])})" + (f": {msg}" if msg else ""))
         if j.get("delete_hold") and "checks" in parts:
             hints.append("🛑 " + t("{0}: wartet auf Freigabe ({1} % würden gelöscht)", j["name"], int(j["delete_hold"].get("pct") or 0)))
         v = [h["verify"] for h in hs if h.get("verify")] if "checks" in parts else []
@@ -10403,11 +10474,13 @@ import features162  # noqa: E402
 features162.register(app, sys.modules[__name__])
 app.jinja_env.globals.update(FAVS=lambda: routes161.favorites() if g.get("user") else [], FAV_ROWS=routes161.fav_rows, BELL_UNREAD=lambda: bell.unread_count(g.user, g.access) if g.get("user") else 0)
 import apiplus  # noqa: E402,F401  (registriert die neuen API-/MCP-Tools vor apigui.register)
+import langpage  # noqa: E402  (Einstellungen > Sprache und ihre API-Tools, seit 1.64.0)
 import mcppage  # noqa: E402  (KI-Programme und ihre API-Tools)
 apigui.register(app, sys.modules[__name__])
 oauth.register(app, sys.modules[__name__])
 mcpserver.register(sys.modules[__name__])
 mcppage.register(app, sys.modules[__name__])
+langpage.register(app, sys.modules[__name__])
 
 
 JSON_TEXT_KEYS = {"error", "msg", "message", "hint", "warning", "note"}
@@ -10458,6 +10531,13 @@ def _security_headers(resp):
         resp.headers.pop("X-Frame-Options", None)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
+    return resp
+
+
+@app.after_request
+def _lang_cookie(resp):
+    if g.get("lang_cookie"):
+        resp.set_cookie(LANG_COOKIE, g.lang_cookie, max_age=365 * 86400, httponly=True, samesite="Lax", secure=request.is_secure)
     return resp
 
 

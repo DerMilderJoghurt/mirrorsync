@@ -648,7 +648,7 @@ def register(app, core_module):
         if _json():
             return jsonify({"ok": True, "result": res})
         session["flash"] = _t("{0} Läufe aus {1} Aufgaben gelöscht (gestartet vor dem {2}).", n, nj,
-                              time.strftime("%d.%m.%Y", time.localtime(time.time() - days * 86400)))
+                              core.datefmt.full(time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))))
         return redirect(f"/files/cleanup?days={days}")
 
     # ============================================================ Aufgaben-Vorlagen

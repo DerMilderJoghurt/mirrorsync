@@ -388,13 +388,33 @@ SECTIONS = [
          "optional Konfigurations-Key und Tag)."),
         ("Test und Probe an alle", "Jeder Kanal hat einen Test-Knopf; **Probe an alle Kanäle** prüft alle auf einmal."),
     ]),
+    ("language", "🌍", "Einstellungen: Sprache", "/settings/language", [
+        ("Vorgabe für alle",
+         "Die **Standardsprache** gilt für Benachrichtigungen, Berichte, API-Meldungen und alle ohne eigene Auswahl. Mit "
+         "**Oberfläche wie im Browser** sieht jeder die Sprache, die sein Browser bevorzugt. Die Reihenfolge ist: eigene "
+         "Auswahl im Konto, Auswahl auf der Anmeldeseite, Browser, Standardsprache. Recht `system.settings`."),
+        ("Datum und Uhrzeit",
+         "Vier Schreibweisen mit Punkt, Schrägstrich, Bindestrich oder als ISO-Datum, dazu 24 oder 12 Stunden. **Passend zur "
+         "Sprache** wählt automatisch. Logs und die API behalten ihr festes Format."),
+        ("Eigene Sprachdateien",
+         "**↓ JSON** lädt eine Sprache herunter, **leere Vorlage** eine Datei für eine neue Sprache. Werte übersetzen, die "
+         "deutschen Texte links nicht ändern, dann hochladen: Die Sprache gilt sofort, ohne neues Image. Die Dateien liegen in "
+         "`config/languages` und gehören zur Sicherung. Recht `system.languages`."),
+        ("Fehlende Texte und Prüfung",
+         "Die Liste zeigt je Sprache Herkunft, Stand in Prozent und die fehlenden Texte. Fehlende erscheinen auf Englisch, sonst "
+         "auf Deutsch. Beim Hochladen müssen Platzhalter und HTML wie im Original sein, sonst wird der Text abgelehnt."),
+        ("Namen bleiben, wie sie sind",
+         "Namen von Aufgaben, Benutzern, Gruppen, Speicherorten und Ordnern werden nie übersetzt, auch wenn sie wie ein Text "
+         "der Oberfläche heißen, z. B. „Sicherung“."),
+        ("Sprachen per API",
+         "`GET /api/v1/languages` zeigt den Stand, `upload_language`, `get_language_file` und `delete_language` verwalten die "
+         "Dateien, `set_language` die Vorgabe. Über MCP mit find_functions suchen.",
+         "curl -s -H \"Authorization: Bearer msk_…\" \"{base}/api/v1/languages\""),
+    ]),
     ("general", "🧩", "Einstellungen: Allgemein", "/settings/general", [
-        ("Sprache",
-         "Standardsprache für neue Benutzer, die Anmeldeseite, Berichte und die API. Jeder Benutzer stellt seine eigene "
-         "unter Mein Konto ein."),
         ("Aufbau der Einstellungen",
          "Die Leiste links ist nach Themen sortiert: **Benutzer & Rechte**, **Sicherheit** (Anmeldung und Sicherheit, "
-         "Zugriff, API), **System** (Allgemein, Benachrichtigungen, Sicherung), **Wartung** (Wartungsmodus, Updates, "
+         "Zugriff, API), **System** (Allgemein, Sprache, Benachrichtigungen, Sicherung), **Wartung** (Wartungsmodus, Updates, "
          "Neustart, Logs), **Monitoring** (Überwachung), **Integrationen** (MQTT, Webhooks, Bot) und **Netzwerk** (Bandbreite). Das Suchfeld oben findet jede Einstellung."),
         ("Dateimanager: Tempo", "Wie schnell Kopieren und Verschieben im Dateimanager laufen."),
         ("Bildvorschau",
@@ -509,7 +529,8 @@ SECTIONS = [
          "Jeder Eintrag steht in einer Zeile mit Aktion und Kurzfassung (z. B. den geänderten Feldern). Ein Klick klappt alle Details darunter auf: Vorher/Nachher, IP-Adresse, Anfrage. **Alle aufklappen** zeigt alles auf einmal."),
     ]),
     ("account", "👤", "Mein Konto", "/account", [
-        ("Sprache", "Deine Sprache für die Oberfläche."),
+        ("Sprache, Datum und Uhrzeit",
+         "Deine Sprache für die Oberfläche, auf Wunsch wie im Browser, und die Schreibweise von Datum und Uhrzeit. Leer gilt die Vorgabe für alle."),
         ("Passwort ändern", "Aktuelles Passwort und zweimal das neue."),
         ("Zwei-Faktor-Anmeldung (2FA)",
          "Mit einer Authenticator-App (QR-Code). Dazu gibt es Backup-Codes für den Notfall; neue Codes ersetzen die alten."),
@@ -611,7 +632,7 @@ SECTIONS = [
          "rest_command:\n  mirrorsync_run:\n    url: \"{base}/api/v1/jobs/<id>/run\"\n    method: post\n"
          "    headers:\n      Authorization: \"Bearer msk_…\""),
         ("Sprache und Sicherheit",
-         "Sprache der Antworten mit `?lang=de|en|es|fr|it` oder am Key. Geheimnisse (Passwörter, Tokens) lassen sich nur "
+         "Sprache der Antworten mit `?lang=<Kürzel>` (z. B. `en`) oder am Key. Geheimnisse (Passwörter, Tokens) lassen sich nur "
          "schreiben, nie lesen. Alles steht im Audit-Log als `API:<Name>`."),
         ("Einstellung finden und Speicherort umbenennen",
          "`GET /api/v1/settings/search?q=…` (über MCP `find_setting`) sagt, auf welcher Seite eine Einstellung steht, "

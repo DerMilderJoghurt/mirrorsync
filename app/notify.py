@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 import time
 
+import datefmt
 import i18n
 import msgtpl
 from email.message import EmailMessage
@@ -344,7 +345,7 @@ def _dur(sec):
 
 
 def base_values():
-    return {"datum": time.strftime("%d.%m.%Y"), "zeit": time.strftime("%H:%M:%S"), "version": VERSION}
+    return {"datum": datefmt.message(time.strftime("%Y-%m-%d")), "zeit": time.strftime("%H:%M:%S"), "version": VERSION}
 
 
 TR_VALUES = ("status", "testlauf", "fehler_block", "art", "gestartet_von", "anmeldungen", "sperre", "wie_lange",
@@ -379,8 +380,8 @@ def build_event(job, status, duration, dry, log_path, settings=None, by="", mode
     values = {
         "job": job["name"], "status": "OK" if ok else status.upper(), "status_icon": "✅" if ok else "❌",
         "testlauf": " (Testlauf)" if dry else "", "quelle": job["source"], "ziel": job["dest"],
-        "start": time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(end - duration)),
-        "ende": time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(end)), "dauer": _dur(duration), "dauer_s": str(duration),
+        "start": datefmt.message(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(end - duration))),
+        "ende": datefmt.message(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(end))), "dauer": _dur(duration), "dauer_s": str(duration),
         "kopiert": str(copied), "geloescht": str(deleted), "fehler": str(len(errors)), "fehler_liste": "\n".join(err5),
         "fehler_block": ("\nLetzte Fehler:\n" + "\n".join(err5)) if errors else "", "gestartet_von": by,
         "art": "Live" if mode == "delta" else "Spiegel", "pruefung": "", "pruefung_block": "", "versuch": "",

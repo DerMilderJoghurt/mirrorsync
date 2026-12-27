@@ -975,6 +975,7 @@ def _proxy(eid, env, sid):
     path_qs = request.path + (("?" + qs) if qs else "")
     body = request.get_data() if method not in ("GET", "HEAD") else b""
     h = _headers(env, g.user, core.i18n.current())
+    h["X-MirrorSync-Dates"] = "|".join(core.datefmt.current())   # Schreibweise wie hier (seit 1.64.0)
     for k in HEADER_IN:
         if request.headers.get(k):
             h[k] = request.headers[k]
@@ -1114,7 +1115,7 @@ def _bar(eid, env, online, stamp=None, filled=0):
     if nc:
         state += f' · <a href="/environments#q-{esc(eid)}" style="color:#f59e0b"><b>{esc(t("{0} Konflikte", nc))}</b></a>'
     if not online and env.get("copy_ts"):
-        state += f' · 📦 {esc(t("Offline-Kopie vom {0}", core._dt(env["copy_ts"])))}'
+        state += f' · 📦 {esc(t("Offline-Kopie vom {0}", core.datefmt.full(env["copy_ts"])))}'
     note = session.pop("env_note", None)
     note_html = ""
     if note:

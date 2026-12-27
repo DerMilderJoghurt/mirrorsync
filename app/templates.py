@@ -5,7 +5,7 @@ TEMPLATES = {
 <title>{% block title %}MirrorSync{% endblock %} · MirrorSync</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#4f46e5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 {% if auto_refresh %}<script>/* Seite alle 3 s neu laden, aber nicht, solange das Aufträge-Fenster, ein Menü oder ein Dialog offen ist oder Text markiert wird */
 setInterval(()=>{const tp=document.getElementById('taskpop');if((tp&&!tp.hidden)||document.querySelector('details[open].pausemenu,dialog[open],.fmmenu[open]')||String(window.getSelection&&getSelection())!==''||document.hidden||(window.msDirty&&msDirty())||Date.now()-(window.msTyped||0)<8000)return;location.reload()},3000);</script>{% endif %}
-<script>try{const t=localStorage.getItem('ms-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>try{const t=localStorage.getItem('ms-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>{% include "datefmt.html" %}
 <style>
 :root{--bg:#f6f7f9;--side:#ffffff;--card:#ffffff;--card2:#f9fafb;--fg:#0f172a;--mut:#64748b;--bd:#e5e7eb;--bd2:#d1d5db;
 --acc:#4f46e5;--acc-fg:#fff;--acc-soft:rgba(79,70,229,.10);--ok:#16a34a;--ok-soft:rgba(22,163,74,.12);--err:#dc2626;--err-soft:rgba(220,38,38,.10);
@@ -226,7 +226,7 @@ table,tbody,tr,td{display:block;width:100%}tr:first-child:has(th){display:none}t
 <script>(()=>{const $=id=>document.getElementById(id);let open=false,T=null,last=-1;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICO={ok:'✅',err:'❌',warn:'⚠️',info:'ℹ️'};
-const fmt=ts=>{const d=new Date(ts.replace(' ','T'));const now=new Date();return (d.toDateString()===now.toDateString()?'':ts.slice(8,10)+'.'+ts.slice(5,7)+'. ')+ts.slice(11,16)};
+const fmt=ts=>new Date(ts.replace(' ','T')).toDateString()===new Date().toDateString()?msDt(ts,'hm'):msDt(ts,'short');
 async function post(u,b){const f=new FormData();Object.entries(b||{}).forEach(([k,v])=>f.append(k,v));await fetch(u,{method:'POST',body:f,headers:{Accept:'application/json'}});load()}
 async function load(){clearTimeout(T);let d;try{d=await (await fetch('/bell?limit=60'+($('bellunread').checked?'&unread=1':''),{headers:{Accept:'application/json'}})).json()}catch(e){T=setTimeout(load,30000);return}
   if(!d||!d.ok){T=setTimeout(load,60000);return}
@@ -241,7 +241,7 @@ async function load(){clearTimeout(T);let d;try{d=await (await fetch('/bell?limi
     document.querySelectorAll('#belllist [data-del]').forEach(x=>x.onclick=()=>post('/bell/delete',{seqs:x.dataset.del}));
     document.querySelectorAll('#belllist [data-open]').forEach(x=>x.addEventListener('click',()=>{navigator.sendBeacon&&navigator.sendBeacon('/bell/read',new URLSearchParams({seqs:x.dataset.open}))}));
     if(CAN_JOBS_B){try{const r=await (await fetch('/jobs/running',{headers:{Accept:'application/json'}})).json();
-      $('bellrun').innerHTML=r.ok&&r.jobs.length?'<div style="margin:0 0 6px"><b>Läuft gerade</b></div>'+r.jobs.map(j=>'<div class="fm-task"><div style="flex:1;min-width:0"><a href="/job/'+esc(j.id)+'/live"><b>'+esc(j.name)+'</b></a><br><small class="mut">'+esc(j.started)+(j.stats?' · '+esc(j.stats):'')+'</small></div><div class="fm-bar"><i style="width:'+j.progress+'%;background:var(--acc)"></i></div><a class="btn sm" href="/job/'+esc(j.id)+'/live" title="Live-Grafik">📈</a></div>').join('')+'<hr style="border:0;border-top:1px solid var(--bd);margin:8px 0">':''}catch(e){}}}
+      $('bellrun').innerHTML=r.ok&&r.jobs.length?'<div style="margin:0 0 6px"><b>Läuft gerade</b></div>'+r.jobs.map(j=>'<div class="fm-task"><div style="flex:1;min-width:0"><a href="/job/'+esc(j.id)+'/live"><b>'+esc(j.name)+'</b></a><br><small class="mut">'+esc(msDt(j.started))+(j.stats?' · '+esc(j.stats):'')+'</small></div><div class="fm-bar"><i style="width:'+j.progress+'%;background:var(--acc)"></i></div><a class="btn sm" href="/job/'+esc(j.id)+'/live" title="Live-Grafik">📈</a></div>').join('')+'<hr style="border:0;border-top:1px solid var(--bd);margin:8px 0">':''}catch(e){}}}
   if(d.unread!==last&&last>=0&&d.unread>last&&window.onBellNew)window.onBellNew(d.unread);last=d.unread;
   T=setTimeout(load,open?5000:20000)}
 const fill=(s,...a)=>a.reduce((x,v,i)=>x.split('{'+i+'}').join(v),s);const CAN_JOBS_B={{ 'true' if can('jobs.view') else 'false' }};
@@ -273,7 +273,7 @@ window.msTaskLine=t=>{const p=[];const run=t.state==='läuft';
 async function jobsPoll(){if(!CAN_JOBS)return 0;let d;try{d=await (await fetch('/jobs/running',{headers:{'Accept':'application/json'}})).json()}catch(e){return 0}
   const el=document.getElementById('jobrun');if(!el||!d.ok)return 0;const L=d.jobs;
   el.innerHTML='<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><b>'+'Laufende Aufgaben'+'</b><span style="flex:1"></span>'+'<button type="button" class="btn sm" onclick="msTasksToggle()" title="'+'Schließen'+'">✕</button>'+'</div>'+
-    (L.length?L.map(j=>'<div class="fm-task"><div style="flex:1;min-width:0"><a href="/job/'+esc(j.id)+'/log"><b>'+esc(j.name)+'</b></a> <a href="/job/'+esc(j.id)+'/live" title="'+'Live-Grafik'+'">📈</a>'+(j.live?' <small class="mut">⚡ Live</small>':'')+'<br><small class="mut">'+esc(j.path)+' · '+esc(j.started)+(j.stats?' · '+esc(j.stats):'')+'</small></div>'+
+    (L.length?L.map(j=>'<div class="fm-task"><div style="flex:1;min-width:0"><a href="/job/'+esc(j.id)+'/log"><b>'+esc(j.name)+'</b></a> <a href="/job/'+esc(j.id)+'/live" title="'+'Live-Grafik'+'">📈</a>'+(j.live?' <small class="mut">⚡ Live</small>':'')+'<br><small class="mut">'+esc(j.path)+' · '+esc(msDt(j.started))+(j.stats?' · '+esc(j.stats):'')+'</small></div>'+
       '<span class="tag" style="color:var(--acc);white-space:nowrap">'+'läuft'+' · '+j.progress+' %</span><div class="fm-bar" title="'+j.progress+' %"><i style="width:'+j.progress+'%;background:var(--acc)"></i></div>'+
       (CAN_RUN?'<button type="button" class="btn sm del" data-js="'+esc(j.id)+'">'+'Stopp'+'</button>':'')+'</div>').join(''):'<div class="mut" style="padding:4px 0 10px">'+'Gerade läuft keine Aufgabe.'+'</div>')+(CAN_FILES?'<hr style="border:0;border-top:1px solid var(--bd);margin:8px 0 10px">':'');
   el.querySelectorAll('[data-js]').forEach(x=>x.onclick=async()=>{const f=new FormData();await fetch('/job/'+x.dataset.js+'/stop',{method:'POST',body:f});poll()});
@@ -284,7 +284,7 @@ async function poll(){clearTimeout(TT);const jr=await jobsPoll();
   document.getElementById('taskbtn').classList.toggle('pri',run+jr>0);
   if(!CAN_FILES){TT=setTimeout(poll,jr?2000:(open?3000:10000));return}
   document.getElementById('tasks').innerHTML=d.tasks.length?d.tasks.map(t=>{const lab=t.op==='move'?'Verschieben':'Kopieren';const pc=t.state==='ok'?100:(t.progress||0);
-    return '<div class="fm-task"><div style="flex:1;min-width:0"><b>'+esc(lab)+'</b> '+esc(t.label)+'<br><small class="mut">'+esc(t.started)+(msTaskLine(t)?' · '+esc(msTaskLine(t)):(t.stats&&t.state==='läuft'?' · '+esc(t.stats):''))+'</small>'+(t.error?'<br><small style="color:var(--err)">'+esc(t.error)+'</small>':'')+'</div>'+
+    return '<div class="fm-task"><div style="flex:1;min-width:0"><b>'+esc(lab)+'</b> '+esc(t.label)+'<br><small class="mut">'+esc(msDt(t.started))+(msTaskLine(t)?' · '+esc(msTaskLine(t)):(t.stats&&t.state==='läuft'?' · '+esc(t.stats):''))+'</small>'+(t.error?'<br><small style="color:var(--err)">'+esc(t.error)+'</small>':'')+'</div>'+
       '<span class="tag" style="color:'+COL[t.state]+';white-space:nowrap">'+esc(STT[t.state]||t.state)+' · '+pc+' %</span>'+
       '<div class="fm-bar" title="'+pc+' %"><i style="width:'+pc+'%;background:'+COL[t.state]+'"></i></div>'+
       (CAN_EDIT?(t.state==='läuft'?'<button type="button" class="btn sm" data-c="'+t.id+'">'+'Abbrechen'+'</button>':'<button type="button" class="btn sm" data-r="'+t.id+'">'+'Entfernen'+'</button>'):'')+'</div>'}).join(''):'<div class="mut">'+'Keine Aufträge.'+'</div>';
@@ -303,7 +303,7 @@ document.addEventListener('click',e=>{const p=document.getElementById('taskpop')
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){const p=document.getElementById('taskpop');if(!p.hidden){p.hidden=true;open=false;tpKeep(false)}}});
 poll();})();
 </script>{% endif %}
-<main>{% if session.get('wizard') and request.endpoint != 'welcome_page' %}<div class="msg info" role="status">🧭 Einrichtungs-Assistent: <a href="/welcome?step={{ session.get('wizard') }}">zurück zum Assistenten</a> · <a href="/welcome?close=1">schließen</a></div>{% endif %}{% set fl = session.pop('flash', None) %}{% if fl %}<div class="msg info flash" role="status">{{ fl }}</div>{% endif %}{% set su0 = STARTUP() if g.user else none %}{% if su0 %}<div class="msg info" role="status">⏳ <b>Startprüfung</b> · {% if su0.state == "installing" %}{{ su0.detail }}{% else %}Es wird nach Updates gesucht.{% endif %} Die Aufgaben starten danach (Einstellungen → Updates → Beim Programmstart).</div>{% endif %}{% set mt = MAINT() if g.user else none %}{% if mt %}<div class="msg warn maintbar" role="status"><b>🛠 Wartungsmodus</b> · {% if mt.until %}{{ _("bis {0}", mt.until|replace("T", " ")) }}{% else %}bis er beendet wird{% endif %}{% if mt.by %} · {{ _("von {0}", mt.by) }}{% endif %}{% if mt.reason %} · {{ mt.reason }}{% endif %}<br><small>Zeitpläne, Live-Läufe, Ketten und Wiederholungen starten nicht. Von Hand gestartete Läufe gehen.</small>{% if can("system.maintenance") %} <form class="inline" method="post" action="/maintenance"><input type="hidden" name="action" value="off"><button class="btn sm">Wartungsmodus beenden</button></form>{% endif %}</div>{% endif %}{% block body %}{% endblock %}</main>
+<main>{% if session.get('wizard') and request.endpoint != 'welcome_page' %}<div class="msg info" role="status">🧭 Einrichtungs-Assistent: <a href="/welcome?step={{ session.get('wizard') }}">zurück zum Assistenten</a> · <a href="/welcome?close=1">schließen</a></div>{% endif %}{% set fl = session.pop('flash', None) %}{% if fl %}<div class="msg info flash" role="status">{{ fl }}</div>{% endif %}{% set su0 = STARTUP() if g.user else none %}{% if su0 %}<div class="msg info" role="status">⏳ <b>Startprüfung</b> · {% if su0.state == "installing" %}{{ su0.detail }}{% else %}Es wird nach Updates gesucht.{% endif %} Die Aufgaben starten danach (Einstellungen → Updates → Beim Programmstart).</div>{% endif %}{% set mt = MAINT() if g.user else none %}{% if mt %}<div class="msg warn maintbar" role="status"><b>🛠 Wartungsmodus</b> · {% if mt.until %}{{ _("bis {0}", mt.until|dt) }}{% else %}bis er beendet wird{% endif %}{% if mt.by %} · {{ _("von {0}", mt.by) }}{% endif %}{% if mt.reason %} · {{ mt.reason }}{% endif %}<br><small>Zeitpläne, Live-Läufe, Ketten und Wiederholungen starten nicht. Von Hand gestartete Läufe gehen.</small>{% if can("system.maintenance") %} <form class="inline" method="post" action="/maintenance"><input type="hidden" name="action" value="off"><button class="btn sm">Wartungsmodus beenden</button></form>{% endif %}</div>{% endif %}{% block body %}{% endblock %}</main>
 </div></div>
 <script>
 // Meldungen (gespeichert, gelöscht, Fehler) mit X wegklicken
@@ -361,7 +361,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 <div class="stat"><div class="k">Letzter Lauf fehlgeschlagen</div><div class="v {{ 'fehler' if jobs|selectattr('last_status','equalto','fehler')|list }}">{{ jobs|selectattr('last_status','equalto','fehler')|list|length }}</div></div>
 </div>
 {% if queue %}<div class="card" style="padding:12px 16px"><b>⏳ Warteschlange</b> <small class="mut">{{ _("Höchstens {0} Läufe gleichzeitig, die übrigen warten nach Priorität.", max_par) }}</small>
-<ol style="margin:8px 0 0;padding-left:22px">{% for q in queue %}<li style="margin:3px 0"><a href="/job/{{ q.id }}/log">{{ q.name }}</a> <span class="tag prio-{{ q.priority }}">{{ {"high": "Hoch", "normal": "Normal", "low": "Niedrig"}[q.priority] }}</span> <small class="mut">{{ _("wartet seit {0}", q.at[11:16]) }}{% if q.dry_run %} · Testlauf{% endif %}{% if q.mode == "verify" %} · Prüflauf{% endif %}{% if q.lock %} · 🔒 {{ _("wartet auf „{0}“ (gleiches Ziel)", q.lock) }}{% endif %}</small>{% if can("jobs.run") %}
+<ol style="margin:8px 0 0;padding-left:22px">{% for q in queue %}<li style="margin:3px 0"><a href="/job/{{ q.id }}/log">{{ q.name }}</a> <span class="tag prio-{{ q.priority }}">{{ {"high": "Hoch", "normal": "Normal", "low": "Niedrig"}[q.priority] }}</span> <small class="mut">{{ _("wartet seit {0}", q.at|hm) }}{% if q.dry_run %} · Testlauf{% endif %}{% if q.mode == "verify" %} · Prüflauf{% endif %}{% if q.lock %} · 🔒 {{ _("wartet auf „{0}“ (gleiches Ziel)", q.lock) }}{% endif %}</small>{% if can("jobs.run") %}
 <span class="qmove">{% for a, ic, ti in [("top","⤒","Ganz nach oben"),("up","▲","Eins nach oben"),("down","▼","Eins nach unten"),("bottom","⤓","Ganz nach unten")] %}<form class="inline" method="post" action="/queue/{{ q.id }}/move"><input type="hidden" name="action" value="{{ a }}"><input type="hidden" name="back" value="/"><button class="btn sm" title="{{ ti }}" aria-label="{{ ti }}" {{ "disabled" if (a in ("top","up") and loop.first and q.pos == 1) }}>{{ ic }}</button></form>{% endfor %}
 <form class="inline" method="post" action="/queue/{{ q.id }}/move"><input type="hidden" name="action" value="prio"><input type="hidden" name="back" value="/"><select name="prio" onchange="this.form.submit()" aria-label="Priorität" style="width:auto;padding:2px 6px;font-size:12.5px">{% for k, n in [("high","Hoch"),("normal","Normal"),("low","Niedrig")] %}<option value="{{ k }}" {{ "selected" if q.priority == k }}>{{ n }}</option>{% endfor %}</select></form></span>
 <form class="inline" method="post" action="/job/{{ q.id }}/stop"><button class="btn sm" title="Aus der Warteschlange nehmen">✕</button></form>{% endif %}</li>{% endfor %}</ol></div>{% endif %}
@@ -388,18 +388,18 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 {% if can("jobs.run") and not j.running %}<form class="inline" method="post" action="/job/{{ j.id }}/resync" onsubmit="return confirm('Beide Seiten neu zusammenführen? Was nur auf einer Seite liegt, wird auf die andere kopiert. Gelöscht wird nichts.')"><button class="btn sm">Neu zusammenführen</button></form>{% endif %}<br>{% endif %}
 {% if j.delete_hold %}{% set h = j.delete_hold %}<div class="msg err" style="margin:6px 0;padding:8px 10px"><b>🛑 Angehalten: Löschwarnung</b><br><small>{{ _("{0} von {1} Dateien im Ziel würden gelöscht ({2} %, Grenze {3} %).", h.deleted, h.total, h.pct, h.threshold) }}</small>
 {% if can("jobs.approve") and not j.running %}<div style="margin-top:6px"><form class="inline" method="post" action="/job/{{ j.id }}/approve" data-q="{{ _('Wirklich freigeben? Der Lauf startet jetzt und löscht {0} Dateien im Ziel.', h.deleted) }}" onsubmit="return confirm(this.dataset.q)"><button class="btn sm del">Freigeben und spiegeln</button></form> <form class="inline" method="post" action="/job/{{ j.id }}/hold/dismiss"><button class="btn sm">Warnung verwerfen</button></form> <a class="btn sm" href="/job/{{ j.id }}/log">Details</a></div>{% endif %}</div>{% endif %}
-{% if j.cond_wait and not j.running %}<div class="msg info" style="margin:6px 0;padding:6px 10px"><small>⏳ <b>{{ _("Wartet: {0}", _(j.cond_wait.reason)) }}</b> · {{ _("neuer Versuch um {0}", (j.cond_wait.next or "")[11:16]) }}</small>{% if can("jobs.run") %} <form class="inline" method="post" action="/job/{{ j.id }}/cond-force"><input type="hidden" name="back" value="/"><button class="btn sm" title="Trotzdem jetzt starten">▶ Trotzdem starten</button></form> <form class="inline" method="post" action="/job/{{ j.id }}/cond-cancel"><input type="hidden" name="back" value="/"><button class="btn sm">Nicht mehr warten</button></form>{% endif %}</div>{% endif %}
+{% if j.cond_wait and not j.running %}<div class="msg info" style="margin:6px 0;padding:6px 10px"><small>⏳ <b>{{ _("Wartet: {0}", _(j.cond_wait.reason)) }}</b> · {{ _("neuer Versuch um {0}", (j.cond_wait.next or "")|hm) }}</small>{% if can("jobs.run") %} <form class="inline" method="post" action="/job/{{ j.id }}/cond-force"><input type="hidden" name="back" value="/"><button class="btn sm" title="Trotzdem jetzt starten">▶ Trotzdem starten</button></form> <form class="inline" method="post" action="/job/{{ j.id }}/cond-cancel"><input type="hidden" name="back" value="/"><button class="btn sm">Nicht mehr warten</button></form>{% endif %}</div>{% endif %}
 {% if j.heal and j.heal.level %}<small class="warn" title="{{ _(j.heal.reason or '') }}">🩹 {{ _("Selbstheilung Stufe {0} aktiv", j.heal.level) }}</small>{% if can("jobs.edit") %} <form class="inline" method="post" action="/job/{{ j.id }}/heal-reset"><input type="hidden" name="back" value="/"><button class="btn sm" title="Wieder mit den normalen Einstellungen laufen">Zurücksetzen</button></form>{% endif %}<br>{% endif %}
-{% if j.retry_pending and not j.running %}<small class="mut" title="Nach einem Fehler">↻ {{ _("neuer Versuch {0} von {1} um {2}", j.retry_pending.attempt, j.retry_pending.of, j.retry_pending.at[11:16]) }}</small><br>{% endif %}
+{% if j.retry_pending and not j.running %}<small class="mut" title="Nach einem Fehler">↻ {{ _("neuer Versuch {0} von {1} um {2}", j.retry_pending.attempt, j.retry_pending.of, j.retry_pending.at|hm) }}</small><br>{% endif %}
 <small>{% if j.direction == "bisync" %}⇄ Zwei-Wege · {% endif %}{% if j.engine_eff == "restic" %}🗄 restic · {% elif j.engine_eff == "rsync" %}rsync · {% endif %}{% if j.n_select %}☑ nur {{ j.n_select }} {{ "Eintrag" if j.n_select == 1 else "Einträge" }} · {% endif %}{% if j.n_excludes %}{{ j.n_excludes }} Ausschlüsse · {% endif %}{% if j.no_delete and j.direction != "bisync" %}ohne Löschen · {% endif %}{% if j.n_dests %}<span title="Eine Quelle, mehrere Ziele">⇉ {{ _("+{0} Ziele", j.n_dests) }}</span> · {% endif %}{% if j.track_renames and j.track_renames != "off" and j.direction != "bisync" and not j.no_delete %}↪ Umbenennungen erkennen · {% endif %}{% if j.size_text %}📏 {{ j.size_text }} · {% endif %}{% if j.priority == "high" %}⬆ hohe Priorität · {% elif j.priority == "low" %}⬇ niedrige Priorität · {% endif %}{% if j.versioning %}Versionierung · {% endif %}{% if j.encrypt and j.direction != "bisync" %}<span title="Ziel verschlüsselt (rclone crypt)">🔒 verschlüsselt</span> · {% endif %}{% if j.verify and j.verify != "off" %}🔎 Prüflauf · {% endif %}{% if j.restore_test and j.restore_test != "off" and j.direction != "bisync" %}♻ Wiederherstellungs-Test{% if j.restore_text %} ({{ j.restore_text }}){% endif %} · {% endif %}{% if j.delete_guard and j.direction != "bisync" %}🛡 Löschwarnung ab {{ j.delete_guard }} % · {% endif %}{% if j.retry %}↻ Wiederholen · {% endif %}{% if j.wol_mac %}⏰ Wake-on-LAN · {% endif %}{% if j.snapshot and j.snapshot != "off" %}📸 Snapshot · {% endif %}{% if j.window_text %}🕘 {{ j.window_text }} · {% endif %}{% if j.notify_summary %}🔔 {{ j.notify_summary }}{% endif %}{% if j.dry_run %} · nur Testlauf{% endif %}</small></td>
 <td class="hide-sm">{% if j.trig == "after" %}{% if j.parent_name %}<span title="startet nach einer anderen Aufgabe">⛓ nach „{{ j.parent_name }}“</span><br><small>{{ "immer" if j.after_when == "always" else "nur bei Erfolg" }}{% if not j.enabled %} · <span class="fehler">aus</span>{% endif %}</small>{% else %}<span class="fehler">Vorgänger fehlt</span>{% endif %}
 {% elif j.trig == "time" and j.enabled and j.next_run %}{% if j.schedule_text %}{{ j.schedule_text }}{% else %}<code>{{ j.schedule }}</code>{% endif %}
-{% elif j.trig == "live" and j.enabled %}<span title="gleicht laufend Quelle und Ziel ab">⚡ {{ j.live_text }}</span><br><small>{{ j.live_full_text }}{% if j.next_run %}, nächster {{ j.next_run }}{% endif %}</small>{% if j.live_fail_count %}<br><small class="fehler">{{ j.live_fail_count }} Live-Läufe in Folge fehlgeschlagen</small>{% elif j.live_checked %}<br><small class="mut">zuletzt geprüft {{ j.live_checked[11:16] }}</small>{% endif %}
+{% elif j.trig == "live" and j.enabled %}<span title="gleicht laufend Quelle und Ziel ab">⚡ {{ j.live_text }}</span><br><small>{{ j.live_full_text }}{% if j.next_run %}, nächster {{ j.next_run }}{% endif %}</small>{% if j.live_fail_count %}<br><small class="fehler">{{ j.live_fail_count }} Live-Läufe in Folge fehlgeschlagen</small>{% elif j.live_checked %}<br><small class="mut">zuletzt geprüft {{ j.live_checked|hm }}</small>{% endif %}
 {% elif j.trig == "live" %}<small>Live aus</small>
 {% elif j.trig == "time" %}<small>Zeitplan aus</small>{% else %}<small>manuell</small>{% endif %}
 {% if j.followers %}<br><small class="mut">danach: {{ j.followers|join(", ") }}</small>{% endif %}</td>
 <td>{% if j.running %}<span class="tag laeuft">läuft</span>{% elif j.queued %}<span class="tag wartet" title="Wartet auf einen freien Platz">{{ _("wartet (Platz {0})", j.queued) }}</span>{% elif j.last_status %}<span class="tag {{ j.last_status }}">{{ STATUS.get(j.last_status, j.last_status) }}</span><br><small>{{ j.last_run }}</small>{% else %}<span class="tag">noch nie</span>{% endif %}
-{% set w %}{% if j.next_day == 0 %}{{ _("heute, {0}", j.next_hm) }}{% elif j.next_day == 1 %}{{ _("morgen, {0}", j.next_hm) }}{% else %}{{ j.next_full }}{% endif %}{% endset %}
+{% set w %}{% if j.next_day == 0 %}{{ _("heute, {0}", j.next_hm|hm) }}{% elif j.next_day == 1 %}{{ _("morgen, {0}", j.next_hm|hm) }}{% else %}{{ j.next_full }}{% endif %}{% endset %}
 <div class="nextrun"><small class="mut">{{ _("Nächster Lauf") }}:</small> {% if j.next_at and j.next_kind == "after" %}<small title="{{ _('geschätzt: startet nach „{0}“', j.parent_name) }}"><b>{{ _("ca. {0}", w) }}</b></small>
 {% elif j.next_at %}<small><b>{{ w }}</b></small>
 {% elif j.next_kind == "parent_running" %}<small>{{ _("wenn „{0}“ fertig ist", j.parent_name) }}</small>
@@ -440,9 +440,9 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 <div class="fbfoot" id="fbfoot"><span class="hint" id="fbsum"></span><span style="flex:1"></span><button type="button" class="btn pri fbuse" onclick="fbUse()">Übernehmen</button></div>
 </aside><div class="fbshade" onclick="closeFB()"></div>
 {% if not job_id and job_templates %}<div class="card" style="padding:10px 14px"><form method="get" action="/job/new" class="row" style="align-items:flex-end;margin:0"><div style="flex:1 1 300px"><label for="tplsel">📋 Mit einer Vorlage beginnen</label><select name="tpl" id="tplsel" onchange="this.form.submit()"><option value="">– ohne Vorlage –</option>{% for t in job_templates %}<option value="{{ t.id }}" {{ "selected" if request.args.get("tpl") == t.id }}>{{ t.name }}{{ " (eingebaut)" if t.builtin }}</option>{% endfor %}</select></div><div style="flex:0 0 auto"><a class="btn sm" href="/templates/jobs">Vorlagen verwalten</a></div></form>{% if tpl_name %}<div class="hint">{{ _("Vorlage „{0}“ übernommen. Quelle und Ziel trägst du selbst ein.", tpl_name) }}</div>{% endif %}</div>{% endif %}
-{% if cond_wait %}<div class="msg info">⏳ <b>{{ _("Wartet: {0}", _(cond_wait.reason)) }}</b> · {{ _("neuer Versuch um {0}", (cond_wait.next or "")[11:16]) }}</div>{% endif %}
+{% if cond_wait %}<div class="msg info">⏳ <b>{{ _("Wartet: {0}", _(cond_wait.reason)) }}</b> · {{ _("neuer Versuch um {0}", (cond_wait.next or "")|hm) }}</div>{% endif %}
 {% if job.caution %}<div class="msg warn" style="white-space:pre-wrap"><b>⚠️ Das ist zu beachten</b>
-{{ job.caution }}</div>{% endif %}{% if heal and heal.level %}<div class="msg warn">🩹 <b>{{ _("Selbstheilung Stufe {0} aktiv", heal.level) }}</b> · {{ _(heal.reason or "") }}<br><small>{{ _("Seit {0}. Nach drei erfolgreichen Läufen geht MirrorSync automatisch eine Stufe zurück.", heal.since or "") }}</small>{% if can("jobs.edit") %} <form class="inline" method="post" action="/job/{{ job_id }}/heal-reset"><input type="hidden" name="back" value="/job/{{ job_id }}"><button class="btn sm">Zurücksetzen</button></form>{% endif %}</div>{% endif %}
+{{ job.caution }}</div>{% endif %}{% if heal and heal.level %}<div class="msg warn">🩹 <b>{{ _("Selbstheilung Stufe {0} aktiv", heal.level) }}</b> · {{ _(heal.reason or "") }}<br><small>{{ _("Seit {0}. Nach drei erfolgreichen Läufen geht MirrorSync automatisch eine Stufe zurück.", (heal.since or "")|dt) }}</small>{% if can("jobs.edit") %} <form class="inline" method="post" action="/job/{{ job_id }}/heal-reset"><input type="hidden" name="back" value="/job/{{ job_id }}"><button class="btn sm">Zurücksetzen</button></form>{% endif %}</div>{% endif %}
 <form method="post" id="jobform"><div class="jsum" id="jsum" aria-live="polite"></div>
 <div class="jtabs" id="jtabs" role="tablist">
 <button type="button" role="tab" data-t="basic">Grundlagen<span class="n"></span></button>
@@ -556,7 +556,7 @@ function tgRead(){document.querySelectorAll('#tglist .tgrow').forEach((r,i)=>{co
   t.incdir=r.querySelector('.tgi').checked;t.excludes=r.querySelector('.tge').value});tgSave()}
 function tgRender(){const box=fbEl('tglist');box.innerHTML='';
   TG.list.forEach((t,i)=>{const r=document.createElement('div');r.className='tgrow'+(t.on?'':' off');r.draggable=false;r.dataset.i=i;
-    const s=TG.st[t.id];const st=s&&s.code!==undefined&&s.code!==null?(s.code===0?'<span class="tgst ok" title="'+tgEsc(s.time)+'">'+TL.ok+'</span>':'<span class="tgst bad" title="'+tgEsc(s.time)+'">'+TL.bad+'</span>'):'';
+    const s=TG.st[t.id];const st=s&&s.code!==undefined&&s.code!==null?(s.code===0?'<span class="tgst ok" title="'+tgEsc(msDt(s.time))+'">'+TL.ok+'</span>':'<span class="tgst bad" title="'+tgEsc(msDt(s.time))+'">'+TL.bad+'</span>'):'';
     const n=(t.excludes||'').split('\n').filter(x=>x.trim()&&!x.trim().startsWith('#')).length;
     r.innerHTML='<div class="tghead"><span class="handle" title="'+TL.drag+'">⠿</span><b>'+(i+2)+'.</b>'+
       '<label class="check" style="margin:0" title="'+TL.ontt+'"><input type="checkbox" class="tgon"'+(t.on?' checked':'')+'> '+TL.on+'</label>'+
@@ -630,7 +630,7 @@ function pvResult(n){if(!n.d)return n;const c=Object.assign({},n.c),b=Object.ass
 function pvSetView(v){PV.view=v;try{localStorage.setItem('pvView',v)}catch(e){}pvRender()}
 function pvChanged(n){return n.s!=='same'||(n.d&&(n.c.new+n.c.update+n.c.delete+n.c.to_a)>0)}
 function pvPrune(n){if(!n.d)return n;return Object.assign({},n,{ch:n.ch.filter(pvChanged).map(pvPrune)})}
-function pvDate(s){return s?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4)+' '+s.slice(11,16):''}
+function pvDate(s){return s?msDt(s.slice(0,16)):''}
 function pvAbs(){return PV.up!==null?PV.up:PV.ds.segs.concat(PV.path)}
 function pvSet(abs){const d=PV.ds.segs;if(PVUP.isPrefix(d,abs)){PV.up=null;PV.path=abs.slice(d.length)}else PV.up=abs;document.getElementById('pvq').value='';pvRender()}
 function pvGo(i){pvSet(pvAbs().slice(0,i))}
@@ -1197,7 +1197,7 @@ function selResult(){/* Basisordner + relative Auswahl; aktuelle Quelle bleibt B
   const base=common.length?b+common.join('/'):b;
   return {base,sel:items.map(x=>x.segs.slice(common.length).join('/')+(x.d?'/':''))}}
 const fmtSize=n=>{if(n==null)return '';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return (i?n.toFixed(n<10?1:0):n)+' '+u[i]};
-const fmtDt=s=>s?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4)+' '+s.slice(11,16):'';
+const fmtDt=s=>s?msDt(s.slice(0,16)):'';
 function fbEl(id){return document.getElementById(id)}
 function openFB(mode){const src=fbEl('source').value.trim();
   if(mode==='ex'&&!src){alert('Bitte zuerst die Quelle eintragen.');return}
@@ -1350,7 +1350,7 @@ f.addEventListener('submit',async e=>{const sub=e.submitter;if(pass||(sub&&sub.h
 {% if can("jobs.approve") and not running %}<p style="margin-bottom:0"><form class="inline" method="post" action="/job/{{ job_id }}/approve" data-q="{{ _('Wirklich freigeben? Der Lauf startet jetzt und löscht {0} Dateien im Ziel.', h.deleted) }}" onsubmit="return confirm(this.dataset.q)"><button class="btn del">Freigeben und jetzt spiegeln</button></form>
 <form class="inline" method="post" action="/job/{{ job_id }}/hold/dismiss"><button class="btn">Warnung verwerfen (nächster Lauf prüft wieder)</button></form>
 {% if can("jobs.preview") %}<a class="btn" href="/job/{{ job_id }}">Aufgabe öffnen (Vorschau)</a>{% endif %}</p>{% endif %}</div>{% endif %}
-{% if job.retry_pending and not running %}<div class="msg info">↻ {{ _("Neuer Versuch {0} von {1} um {2}. Gemeldet wird erst, wenn auch der letzte scheitert.", job.retry_pending.attempt, job.retry_pending.of, job.retry_pending.at[11:16]) }}</div>{% endif %}
+{% if job.retry_pending and not running %}<div class="msg info">↻ {{ _("Neuer Versuch {0} von {1} um {2}. Gemeldet wird erst, wenn auch der letzte scheitert.", job.retry_pending.attempt, job.retry_pending.of, job.retry_pending.at|hm) }}</div>{% endif %}
 {% if queued %}<div class="msg info">⏳ {{ _("Wartet in der Warteschlange (Platz {0}). Sie startet, sobald ein Platz frei ist.", queued) }}</div>{% endif %}
 {% if job.caution %}<div class="msg warn" style="white-space:pre-wrap"><b>⚠️ Das ist zu beachten</b>
 {{ job.caution }}</div>{% endif %}
@@ -1379,7 +1379,7 @@ f.addEventListener('submit',async e=>{const sub=e.submitter;if(pass||(sub&&sub.h
 <td><span class="tag {{ h.status }}">{{ STATUS.get(h.status, h.status) }}</span>{% if h.dry_run %} <small>Testlauf</small>{% endif %}{% if h.mode == "verify" and h.restore_only %} <small>nur Wiederherstellungs-Test</small>{% elif h.mode == "verify" %} <small>nur Prüflauf</small>{% endif %}{% if h.retry %} <small class="mut">↻ Versuch {{ h.retry }}</small>{% endif %}
 {% if h.verify %}<br><small class="{{ 'ok' if h.verify.result == 'ok' else 'fehler' }}" title="{{ _('{0} gleich, {1} fehlen im Ziel, {2} nur im Ziel, {3} unterschiedlich', h.verify.matched, h.verify.missing, h.verify.extra, h.verify.differ) }}">{% if h.verify.result == "ok" %}✔ {{ _("1:1 gleich ({0} Dateien)", h.verify.matched) }}{% elif h.verify.result == "diff" %}✖ {{ _("{0} Abweichungen", h.verify.missing + h.verify.extra + h.verify.differ + h.verify.errors) }}{% else %}✖ Prüflauf fehlgeschlagen{% endif %}</small>{% endif %}
 {% if h.restore %}<br><small class="{{ 'ok' if h.restore.result == 'ok' else ('mut' if h.restore.result == 'empty' else 'fehler') }}" title="{{ (h.restore.files or [])|join(', ') }}">{% if h.restore.result == "ok" %}♻ {{ _("Wiederherstellung geprüft ({0} Dateien)", h.restore.ok) }}{% elif h.restore.result == "fail" %}♻ {{ _("Wiederherstellung: {0} von {1} Dateien fehlerhaft", h.restore.bad, h.restore.checked) }}{% elif h.restore.result == "empty" %}♻ Wiederherstellungs-Test: nichts zu testen{% else %}♻ Wiederherstellungs-Test fehlgeschlagen{% endif %}</small>{% endif %}
-{% if h.hold %}<br><small class="fehler">🛑 {{ _("{0} % würden gelöscht", h.hold.pct) }}</small>{% endif %}{% if h.snapshot %}<br><small class="mut" title="{{ h.snapshot }}">📸 Snapshot</small>{% elif h.snapshot is defined %}<br><small class="fehler">📸 Snapshot fehlgeschlagen</small>{% endif %}{% if h.retry_next %}<br><small class="mut">↻ {{ _("nächster Versuch {0}", h.retry_next[11:16]) }}</small>{% endif %}{% if h.space_low %}<br><small class="fehler">💽 wenig Speicher</small>{% endif %}{% if h.dests %}<br><small class="{{ 'fehler' if h.dests|selectattr('code')|list else 'mut' }}" title="{{ h.dests|map(attribute='dest')|join(', ') }}">⇉ {{ _("{0} von {1} Zielen erfolgreich", h.dests|rejectattr('code')|list|length, h.dests|length) }}</small>{% endif %}{% if h.window %}<br><small class="mut" title="{{ 'Geht im nächsten Zeitfenster weiter' if h.window == 'resume' else 'Am Ende des Zeitfensters angehalten' }}">🕘 Zeitfenster zu Ende</small>{% endif %}</td>
+{% if h.hold %}<br><small class="fehler">🛑 {{ _("{0} % würden gelöscht", h.hold.pct) }}</small>{% endif %}{% if h.snapshot %}<br><small class="mut" title="{{ h.snapshot }}">📸 Snapshot</small>{% elif h.snapshot is defined %}<br><small class="fehler">📸 Snapshot fehlgeschlagen</small>{% endif %}{% if h.retry_next %}<br><small class="mut">↻ {{ _("nächster Versuch {0}", h.retry_next|hm) }}</small>{% endif %}{% if h.space_low %}<br><small class="fehler">💽 wenig Speicher</small>{% endif %}{% if h.dests %}<br><small class="{{ 'fehler' if h.dests|selectattr('code')|list else 'mut' }}" title="{{ h.dests|map(attribute='dest')|join(', ') }}">⇉ {{ _("{0} von {1} Zielen erfolgreich", h.dests|rejectattr('code')|list|length, h.dests|length) }}</small>{% endif %}{% if h.window %}<br><small class="mut" title="{{ 'Geht im nächsten Zeitfenster weiter' if h.window == 'resume' else 'Am Ende des Zeitfensters angehalten' }}">🕘 Zeitfenster zu Ende</small>{% endif %}</td>
 <td class="num" data-l="Kopiert">{{ h.copied if h.copied is defined else "–" }}</td><td class="num" data-l="Gelöscht">{{ h.deleted if h.deleted is defined else "–" }}</td>
 <td class="num {{ 'err' if h.errors }}" data-l="Fehler">{{ h.errors if h.errors is defined else "–" }}</td>
 <td class="hide-sm"><small>{{ h.by or "–" }}</small></td>
@@ -1451,7 +1451,7 @@ const I_DIR={{ ICON.folder|tojson }},TREE={{ data.tree|tojson }},DEST={{ data.de
 const LBL={new:'neu',update:'wird aktualisiert',delete:'wird gelöscht',to_a:'kommt nach A',same:''};
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function fmt(b){const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return (i?b.toFixed(b<10?1:0):b)+' '+u[i]}
-function dt(s){return s?s.slice(0,10)+' '+s.slice(11,16):''}
+function dt(s){return s?msDt(s.slice(0,16)):''}
 function strip(n){if(!n.d)return n;const c=Object.assign({},n.c,{delete:0}),b=Object.assign({},n.b,{delete:0});return Object.assign({},n,{c,b,ch:n.ch.filter(k=>k.s!=='delete').map(strip)})}
 const R={path:[],up:null,
  root(){return document.getElementById('mark').checked?TREE:strip(TREE)},
@@ -1471,7 +1471,7 @@ const R={path:[],up:null,
   if(r.ok===false){tb.innerHTML='<tr><td colspan="4"><div class="msg err" style="margin:0">'+esc(r.error||'Fehler')+'</div></td></tr>';return}
   const q=document.getElementById('q').value.trim().toLowerCase(),rows=PVUP.rows(r,up,DS.segs).filter(k=>!q||k.n.toLowerCase().includes(q));
   if(!rows.length){tb.innerHTML='<tr><td colspan="4" class="mut">'+'Ordner ist leer.'+'</td></tr>';return}
-  tb.innerHTML=rows.map((k,i)=>'<tr class="'+(k.d?'d':'')+'" data-i="'+i+'"><td class="nm"><span class="ico">'+(k.d?I_DIR:'')+'</span>'+esc(k.n)+PVUP.tag(k)+'</td><td class="nw">'+(k.d||k.size==null?'<span class="mut">–</span>':fmt(k.size))+'</td><td class="hide-sm nw"><small>'+(k.mod?esc(k.mod.slice(0,16)):'<span class="mut">–</span>')+'</small></td><td class="hide-sm nw"><small><span class="mut">–</span></small></td></tr>').join('');
+  tb.innerHTML=rows.map((k,i)=>'<tr class="'+(k.d?'d':'')+'" data-i="'+i+'"><td class="nm"><span class="ico">'+(k.d?I_DIR:'')+'</span>'+esc(k.n)+PVUP.tag(k)+'</td><td class="nw">'+(k.d||k.size==null?'<span class="mut">–</span>':fmt(k.size))+'</td><td class="hide-sm nw"><small>'+(k.mod?esc(msDt(k.mod.slice(0,16))):'<span class="mut">–</span>')+'</small></td><td class="hide-sm nw"><small><span class="mut">–</span></small></td></tr>').join('');
   tb.querySelectorAll('tr.d').forEach(tr=>tr.querySelector('.nm').onclick=()=>this.set(up.concat([rows[+tr.dataset.i].n])))},
  render(){if(this.up!==null){this.renderUp();return}const mark=document.getElementById('mark').checked,n=this.node(),q=document.getElementById('q').value.trim().toLowerCase();
   this.crumb();
@@ -1646,7 +1646,7 @@ class Pane{
     tb.innerHTML=this.entries.map((e,i)=>'<tr data-i="'+i+'" class="'+(this.sel.has(e.name)?'sel':'')+'"><td><input type="checkbox" '+(this.sel.has(e.name)?'checked':'')+'></td>'+
       '<td class="nm">'+(this.thumbs&&!e.dir&&IMG_EXT.test(e.name)?'<img class="thm" loading="lazy" alt="" src="'+this.thumbUrl(e)+'" onerror="this.style.visibility=\'hidden\'">':'<span class="ico">'+(e.dir?I_DIR:'')+'</span>')+esc(e.name)+'</td>'+
       '<td class="sz nw">'+(e.dir?(e.dsize!=null?esc(fmt(e.dsize))+'<br><small class="mut">'+esc(e.dcount||'')+'</small>':'<button type="button" class="btn sm szb">'+'berechnen'+'</button>'):fmt(e.size))+'</td>'+
-      '<td class="hide-sm nw"><small>'+(e.mod?esc(e.mod):'<span class="mut">–</span>')+'</small></td><td class="hide-sm nw"><small>'+(e.mode?'<code>'+esc(e.mode)+'</code>':'<span class="mut" title="'+esc('Dieser Speichertyp liefert keine Berechtigungen (z. B. SMB, WebDAV, Clouds).')+'">–</span>')+'</small></td>'+
+      '<td class="hide-sm nw"><small>'+(e.mod?esc(msDt(e.mod)):'<span class="mut">–</span>')+'</small></td><td class="hide-sm nw"><small>'+(e.mode?'<code>'+esc(e.mode)+'</code>':'<span class="mut" title="'+esc('Dieser Speichertyp liefert keine Berechtigungen (z. B. SMB, WebDAV, Clouds).')+'">–</span>')+'</small></td>'+
       '<td class="acts"><details class="fmmenu"><summary title="Aktionen">⋯</summary><div><button type="button" class="inf">'+'Eigenschaften'+'</button>'+
       (e.dir?'<button type="button" class="op">'+'Öffnen'+'</button>':'<button type="button" class="ed">'+(CAN_EDIT?'Bearbeiten':'Ansehen')+'</button><a href="/files/download?loc='+encodeURIComponent(this.loc)+'&path='+encodeURIComponent(joinp(this.path,e.name))+'">'+'Herunterladen'+'</a>'+(CAN_SHARE?'<button type="button" class="sh">'+'🔗 Freigabelink'+'</button>':''))+
       (CAN_EDIT?'<button type="button" class="rn">'+'Umbenennen'+'</button><button type="button" class="cp">'+'Kopieren nach …'+'</button>':'')+
@@ -1687,7 +1687,7 @@ class Pane{
     this.el.querySelector('.foot').textContent=d.ok?fill('Dieser Ordner: {0} in {1} Dateien und {2} Unterordnern.',fmt(d.bytes),d.files,d.dirs):d.error;
     for(const tr of this.el.querySelectorAll('tbody tr')){const e=this.entries[+tr.dataset.i];if(e&&e.dir&&e.dsize==null)await this.dirSize(e,tr)}}
   async info(e){const d=await op('info',{loc:this.loc,path:joinp(this.path,e.name)});const g=document.getElementById('dlg_info');
-    const rows=d.ok?[['Pfad',d.display],['Typ',d.dir?'Ordner':'Datei'],['Größe',d.dir?(e.dsize!=null?fmt(e.dsize)+' · '+e.dcount:'–'):fmt(d.size)+' ('+d.size+' B)'],['Geändert',d.mod],
+    const rows=d.ok?[['Pfad',d.display],['Typ',d.dir?'Ordner':'Datei'],['Größe',d.dir?(e.dsize!=null?fmt(e.dsize)+' · '+e.dcount:'–'):fmt(d.size)+' ('+d.size+' B)'],['Geändert',msDt(d.mod)],
       ['Berechtigungen',d.mode?d.mode+' ('+(d.metadata.mode||'')+')':(e.mode||'–')],['Besitzer (uid:gid)',d.owner||e.owner||'–']]:[['Fehler',d.error]];
     g.querySelector('.b').innerHTML=rows.map(r=>'<tr><th style="text-align:left;padding-right:14px">'+esc(r[0])+'</th><td><code>'+esc(r[1])+'</code></td></tr>').join('');
     g.querySelector('.h').textContent=d.hint||'';g.showModal();}
@@ -1771,7 +1771,7 @@ function shareDlg(loc,path){const d=document.getElementById('dlg_share');if(!d)r
     body:JSON.stringify({loc,path,duration:d.querySelector('.sd').value,max_downloads:d.querySelector('.sm_').value,password:d.querySelector('.sp').value})});
     let x={};try{x=await r.json()}catch(e){x={ok:false,error:'Fehler'}}if(!x.ok){alertMsg(x.error);return}
     d.querySelector('.share-form').hidden=true;d.querySelector('.share-done').hidden=false;d.querySelector('.su').value=x.url;
-    d.querySelector('.sh').textContent=fill('Gültig bis {0}',x.expires)+(x.max_downloads?' · '+fill('höchstens {0} Downloads',x.max_downloads):'')+(x.password?' · '+'mit Passwort':'');
+    d.querySelector('.sh').textContent=fill('Gültig bis {0}',msDt(x.expires))+(x.max_downloads?' · '+fill('höchstens {0} Downloads',x.max_downloads):'')+(x.password?' · '+'mit Passwort':'');
     d.querySelector('.su').select();loadShares()};d.showModal()}
 function copyShare(b){const i=b.parentNode.querySelector('input');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(()=>{b.textContent='✓'},()=>{document.execCommand('copy');b.textContent='✓'})}
 async function loadShares(){const box=document.getElementById('sharelist');if(!box)return;const r=await fetch('/files/shares',{headers:{Accept:'application/json'}});
@@ -1779,9 +1779,9 @@ async function loadShares(){const box=document.getElementById('sharelist');if(!b
   const st={active:'aktiv',expired:'abgelaufen',used:'aufgebraucht',revoked:'gelöscht'};
   if(!d.links.length){box.innerHTML='<div class="empty">'+'Noch keine Freigabelinks.'+'</div>';return}
   box.innerHTML='<table class="shr"><tr><th>'+'Datei'+'</th><th>'+'Link'+'</th><th class="hide-sm">'+'Gültig bis'+'</th><th class="hide-sm">'+'Downloads'+'</th><th>'+'Status'+'</th><th></th></tr>'+
-    d.links.map(l=>'<tr><td>'+(l.kind==='upload'?'📥 ':'')+'<small>'+esc(l.display)+'</small>'+(l.password?' 🔒':'')+'<br><small class="mut">'+esc(l.created)+' · '+esc(l.created_by)+'</small></td>'+
+    d.links.map(l=>'<tr><td>'+(l.kind==='upload'?'📥 ':'')+'<small>'+esc(l.display)+'</small>'+(l.password?' 🔒':'')+'<br><small class="mut">'+esc(msDt(l.created))+' · '+esc(l.created_by)+'</small></td>'+
       '<td>'+(l.state==='active'?'<div class="row" style="flex-direction:row;gap:6px"><input type="text" readonly value="'+esc(l.url)+'"><button type="button" class="btn sm" style="flex:0 0 auto" onclick="copyShare(this)">'+'Kopieren'+'</button></div>':'<span class="mut">–</span>')+'</td>'+
-      '<td class="hide-sm nw"><small>'+esc(l.expires)+'</small></td><td class="hide-sm nw"><small>'+(l.kind==='upload'?'⬆ '+(l.uploads||0)+(l.max_uploads?' / '+l.max_uploads:'')+(l.last_upload?'<br><span class="mut">'+esc(l.last_upload)+'</span>':''):l.downloads+(l.max_downloads?' / '+l.max_downloads:''))+(l.kind!=='upload'&&l.last_download?'<br><span class="mut">'+esc(l.last_download)+'</span>':'')+'</small></td>'+
+      '<td class="hide-sm nw"><small>'+esc(msDt(l.expires))+'</small></td><td class="hide-sm nw"><small>'+(l.kind==='upload'?'⬆ '+(l.uploads||0)+(l.max_uploads?' / '+l.max_uploads:'')+(l.last_upload?'<br><span class="mut">'+esc(msDt(l.last_upload))+'</span>':''):l.downloads+(l.max_downloads?' / '+l.max_downloads:''))+(l.kind!=='upload'&&l.last_download?'<br><span class="mut">'+esc(msDt(l.last_download))+'</span>':'')+'</small></td>'+
       '<td><span class="tag '+(l.state==='active'?'ok':'')+'">'+esc(st[l.state]||l.state)+'</span></td><td><button type="button" class="btn sm del" data-id="'+esc(l.id)+'">'+'Löschen'+'</button></td></tr>').join('')+'</table>';
   box.querySelectorAll('button.del').forEach(b=>b.onclick=async()=>{if(!confirm('Diesen Freigabelink löschen? Er funktioniert danach nicht mehr.'))return;
     await fetch('/files/share/'+encodeURIComponent(b.dataset.id)+'/delete',{method:'POST',headers:{Accept:'application/json'}});loadShares()})}
@@ -2140,7 +2140,7 @@ document.querySelectorAll('#whbox [data-ex]').forEach(c=>c.onclick=()=>{ta.value
 <div class="row"><div><label>Benutzer</label><input type="text" name="smtp_user" value="{{ s.smtp_user }}" autocomplete="off"></div>
 <div><label>Passwort</label><input type="password" name="smtp_pass" autocomplete="new-password" placeholder="{{ '(gespeichert, leer lassen = unverändert)' if has_secret.smtp_pass }}"></div></div>
 <div class="row"><div><label>Absender</label><input type="text" name="smtp_from" value="{{ s.smtp_from }}" placeholder="mirrorsync@example.de (leer = Benutzer)"></div>
-<div><label>Empfänger (mehrere mit Komma)</label><input type="text" name="smtp_to" value="{{ s.smtp_to }}" placeholder="robin@example.de"></div></div>
+<div><label>Empfänger (mehrere mit Komma)</label><input type="text" name="smtp_to" value="{{ s.smtp_to }}" placeholder="admin@example.de"></div></div>
 <p><button class="btn sm" name="test" value="smtp">Speichern und testen</button></p></div>
 
 <div class="card"><h3>Telegram</h3>
@@ -2577,7 +2577,7 @@ window.ui=SwaggerUIBundle({url:'/api/v1/openapi.json',dom_id:'#ui',deepLinking:t
 .utip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--bd2);border-radius:8px;padding:6px 10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;display:none;z-index:2}
 .uleg{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 0;font-size:13px}.uleg span{display:inline-flex;align-items:center;gap:6px}.uleg i{width:14px;height:3px;border-radius:2px;display:inline-block}</style>
 <div class="card"><div class="card-head"><div><h2>📈 Speicherverbrauch über die Zeit</h2>
-<p class="mut" style="margin:0">{% if meas.state == "läuft" %}{{ _("Messung läuft seit {0} …", meas.started[11:16]) }}{% elif meas.done %}{{ _("Zuletzt gemessen {0}.", meas.done|dt) }}{% else %}Gemessen wird mit rclone size: Größe und Anzahl der Dateien in jedem Ziel (Hauptziel und eingeschaltete weitere Ziele).{% endif %}</p></div>
+<p class="mut" style="margin:0">{% if meas.state == "läuft" %}{{ _("Messung läuft seit {0} …", meas.started|hm) }}{% elif meas.done %}{{ _("Zuletzt gemessen {0}.", meas.done|dt) }}{% else %}Gemessen wird mit rclone size: Größe und Anzahl der Dateien in jedem Ziel (Hauptziel und eingeschaltete weitere Ziele).{% endif %}</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">{% if can("jobs.preview") and meas.state != "läuft" %}<form method="post" class="inline"><input type="hidden" name="action" value="measure"><button class="btn pri">Jetzt messen</button></form>{% endif %}
 {% if can("jobs.edit") %}<form method="post" class="inline" style="display:flex;gap:6px;align-items:center"><input type="hidden" name="action" value="track"><label for="usage_track" style="margin:0">Automatisch messen</label><select name="usage_track" id="usage_track" onchange="this.form.submit()" style="width:auto">
 <option value="off" {{ "selected" if track == "off" }}>aus</option><option value="run" {{ "selected" if track == "run" }}>nach jedem erfolgreichen Lauf</option>
@@ -2594,7 +2594,7 @@ window.ui=SwaggerUIBundle({url:'/api/v1/openapi.json',dom_id:'#ui',deepLinking:t
 <script>(()=>{const S={{ series|tojson }};const svg=document.getElementById('usvg'),tip=document.getElementById('utip'),box=document.getElementById('uchart');
 const NS='http://www.w3.org/2000/svg';const el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
 const hb=n=>{const u=['B','KB','MB','GB','TB','PB'];let i=0;n=+n||0;while(Math.abs(n)>=1024&&i<u.length-1){n/=1024;i++}return (i?n.toFixed(n>=100?0:1):n.toFixed(0)).replace('.',',')+' '+u[i]};
-const fd=t=>new Date(t*1000).toLocaleDateString(undefined,{day:'2-digit',month:'2-digit',year:'2-digit'});
+const fd=t=>msDt(t,'date');
 const col=i=>'var(--s'+((i%8)+1)+')';const dash=i=>i>=8?'5 4':'';
 function draw(){svg.innerHTML='';const W=box.clientWidth||600,H=300,L=64,R=12,T=10,B=26;
   const all=S.flatMap(s=>s.pts);let t0=Math.min(...all.map(p=>p[0])),t1=Math.max(...all.map(p=>p[0]));if(t1===t0){t0-=86400;t1+=86400}
@@ -2611,7 +2611,7 @@ function draw(){svg.innerHTML='';const W=box.clientWidth||600,H=300,L=64,R=12,T=
   ov.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect();const px=(e.clientX-r.left)*(W/r.width);const t=t0+(px-L)/(W-L-R)*(t1-t0);
     const rows=S.map((s,i)=>{let best=s.pts[0];s.pts.forEach(p=>{if(Math.abs(p[0]-t)<Math.abs(best[0]-t))best=p});return [s,i,best]});
     const near=rows.reduce((a,b)=>Math.abs(b[2][0]-t)<Math.abs(a[2][0]-t)?b:a);cross.setAttribute('x1',x(near[2][0]));cross.setAttribute('x2',x(near[2][0]));cross.setAttribute('visibility','visible');
-    tip.innerHTML='<b>'+new Date(near[2][0]*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+'</b><br>'+rows.map(([s,i,p])=>'<span style="display:inline-block;width:10px;height:3px;background:'+col(i)+';margin-right:6px;vertical-align:middle"></span>'+s.label.replace(/[&<>]/g,'')+': '+hb(p[1])+' · '+p[2]+' Dateien').join('<br>');
+    tip.innerHTML='<b>'+msDt(near[2][0])+'</b><br>'+rows.map(([s,i,p])=>'<span style="display:inline-block;width:10px;height:3px;background:'+col(i)+';margin-right:6px;vertical-align:middle"></span>'+s.label.replace(/[&<>]/g,'')+': '+hb(p[1])+' · '+p[2]+' Dateien').join('<br>');
     tip.style.display='block';const tx=(e.clientX-r.left)+14;tip.style.left=Math.min(tx,r.width-tip.offsetWidth-4)+'px';tip.style.top=Math.max(0,(e.clientY-r.top)-tip.offsetHeight-8)+'px'});
   ov.addEventListener('mouseleave',()=>{tip.style.display='none';cross.setAttribute('visibility','hidden')});
   document.getElementById('uleg').innerHTML=S.length>1?S.map((s,i)=>'<span><i style="background:'+col(i)+'"></i>'+s.label.replace(/[&<>]/g,'')+'</span>').join(''):''}
@@ -2652,7 +2652,7 @@ render()})()</script>
 {% endif %}
 {% if not edit %}{% for x in groups %}<div class="card"><div class="card-head"><div><h2 style="margin:0">🗂 {{ x.name }} <small class="mut" style="font-weight:normal">· {{ "alle gleichzeitig" if x.mode == "parallel" else "nacheinander" }}{% if x.stop_on_error and x.mode != "parallel" %} · hält bei Fehler an{% endif %}{% if x.dry %} · nur Testlauf{% endif %}</small></h2>
 {% if x.description %}<p class="mut" style="margin:2px 0 0">{{ x.description }}</p>{% endif %}
-<small class="mut">{% if x.schedule %}🕒 {{ x.schedule_text or x.schedule }}{% if x.next %} · {{ _("nächster Start {0}", x.next) }}{% endif %}{% else %}nur von Hand, per Webhook, Bot oder API{% endif %}</small></div>
+<small class="mut">{% if x.schedule %}🕒 {{ x.schedule_text or x.schedule }}{% if x.next %} · {{ _("nächster Start {0}", x.next|dt) }}{% endif %}{% else %}nur von Hand, per Webhook, Bot oder API{% endif %}</small></div>
 <div style="display:flex;gap:6px;flex-wrap:wrap">{% if x.run and x.run.state == "läuft" %}<span class="tag laeuft">{{ _("läuft: {0} von {1} fertig", x.run.done|length, x.run.total) }}</span>{% if can("jobs.run") %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/stop"><button class="btn sm del">Anhalten</button></form>{% endif %}
 {% else %}{% if can("jobs.run") %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/run"><button class="btn sm pri">{{ ICON.play }} Gruppe starten</button></form>{% endif %}{% if can("jobs.dryrun") %}<form class="inline" method="post" action="/jobgroups/{{ x.id }}/run"><input type="hidden" name="dry" value="1"><button class="btn sm">Testlauf</button></form>{% endif %}{% endif %}
 {% if can("jobs.groups") %}<a class="btn sm" href="/jobgroups?edit={{ x.id }}">Bearbeiten</a><form class="inline" method="post" action="/jobgroups/{{ x.id }}/delete" data-q="{{ _('Gruppe „{0}“ löschen? Die Aufgaben selbst bleiben.', x.name) }}" onsubmit="return confirm(this.dataset.q)"><button class="btn sm del">Löschen</button></form>{% endif %}</div></div>
@@ -3026,7 +3026,9 @@ window.hCopy=function(b){const t=b.parentElement.querySelector('code').textConte
 {% if not welcome %}<div class="card"><h2 id="konto">Konto</h2>
 <p class="mut" style="margin:0">Angemeldet als <b style="color:var(--fg)">{{ g.user }}</b> · Rolle {{ role_name(g.role) }}</p>
 <form method="post" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="hidden" name="action" value="language">
-<label for="mylang" style="margin:0">Sprache</label><select id="mylang" name="language" style="width:auto;min-width:180px"><option value="">Standard des Systems</option>{% for c, n in LANGS() %}<option value="{{ c }}" {{ "selected" if c == g.user_lang }}>{{ n }}</option>{% endfor %}</select>
+{% set dc = DATE_CHOICES() %}<label for="mylang" style="margin:0">Sprache</label><select id="mylang" name="language" style="width:auto;min-width:180px"><option value="">Standard des Systems</option><option value="browser" {{ "selected" if my_fmt.lang == "browser" }}>Wie im Browser</option>{% for c, n in LANGS() %}<option value="{{ c }}" {{ "selected" if c == my_fmt.lang }}>{{ n|data }}</option>{% endfor %}</select>
+<label for="mydate" style="margin:0">Datum</label><select id="mydate" name="date_format" style="width:auto"><option value="">Standard des Systems</option>{% for k, ex in dc[0] %}<option value="{{ k }}" {{ "selected" if k == my_fmt.date }}>{{ ex }}</option>{% endfor %}</select>
+<label for="mytime" style="margin:0">Uhrzeit</label><select id="mytime" name="time_format" style="width:auto"><option value="">Standard des Systems</option>{% for k, ex in dc[1] %}<option value="{{ k }}" {{ "selected" if k == my_fmt.time }}>{{ ex }}</option>{% endfor %}</select>
 <button class="btn sm">Übernehmen</button></form>
 {% if my_logins %}<h3 style="margin-top:24px">Deine letzten Anmeldungen</h3><table><tr><th>Zeit</th><th>IP-Adresse</th><th class="hide-sm">Land</th><th>Ergebnis</th></tr>
 {% for e in my_logins %}<tr><td><small>{{ e.time }}</small></td><td><code>{{ e.ip }}</code></td><td class="hide-sm">{{ e.flag }} {{ e.country }}</td>
@@ -3300,10 +3302,6 @@ scope();
 {% if msg %}<div class="msg ok flash" role="status">{{ msg }}</div>{% endif %}
 {% if err %}<div class="msg err flash" role="status">{{ err }}</div>{% endif %}
 {% if gpage == "general" %}
-<form method="post" class="card" id="lang"><input type="hidden" name="section" value="lang"><h2>Sprache</h2>
-<div class="row"><div><label>Standardsprache</label><select name="language">{% for c, n in LANGS() %}<option value="{{ c }}" {{ "selected" if c == s.language }}>{{ n }}</option>{% endfor %}</select></div>
-<div style="align-self:end"><button class="btn pri">Speichern</button></div></div>
-<div class="hint">Gilt für die Anmeldeseite, Benachrichtigungen, API-Meldungen und alle Benutzer ohne eigene Auswahl. Jeder Benutzer stellt seine Sprache unter <a href="/account">Mein Konto</a> ein.</div></form>
 <form method="post" class="card" id="files"><input type="hidden" name="section" value="files"><h2>Dateimanager</h2>
 <div class="row"><div style="flex:0 0 300px"><label for="files_speed">Tempo beim Kopieren und Verschieben</label><select name="files_speed" id="files_speed">
 {% set fsp = s.files_speed or "normal" %}<option value="gentle" {{ "selected" if fsp == "gentle" }}>Schonend (2 parallel)</option>
@@ -3334,7 +3332,7 @@ scope();
 {% if gpage == "maintenance" %}{% set mt = MAINT() %}
 <div class="card" id="maint"><h2>🛠 Wartungsmodus</h2>
 <p class="mut" style="margin-top:-4px">Hält mit einem Klick alle automatischen Starts an: Zeitpläne, Live-Läufe, Folgeaufgaben in Ketten, Wiederholungen nach Fehlern und Zeitfenster. Laufende Läufe werden nicht abgebrochen, von Hand gestartete laufen wie gewohnt. Einzelne Aufgaben pausierst du in der Übersicht unter „Pause“.</p>
-{% if mt %}<div class="msg warn" style="margin:0 0 10px"><b>Eingeschaltet</b>{% if mt.since %} {{ _("seit {0}", mt.since) }}{% endif %}{% if mt.by %} {{ _("von {0}", mt.by) }}{% endif %} · {% if mt.until %}{{ _("endet automatisch am {0}", mt.until|replace("T", " ")) }}{% else %}bis er beendet wird{% endif %}{% if mt.reason %}<br><small>{{ mt.reason }}</small>{% endif %}</div>
+{% if mt %}<div class="msg warn" style="margin:0 0 10px"><b>Eingeschaltet</b>{% if mt.since %} {{ _("seit {0}", mt.since|dt) }}{% endif %}{% if mt.by %} {{ _("von {0}", mt.by) }}{% endif %} · {% if mt.until %}{{ _("endet automatisch am {0}", mt.until|dt) }}{% else %}bis er beendet wird{% endif %}{% if mt.reason %}<br><small>{{ mt.reason }}</small>{% endif %}</div>
 {% if can("system.maintenance") %}<form method="post" action="/maintenance"><input type="hidden" name="action" value="off"><input type="hidden" name="back" value="/settings/maintenance"><button class="btn pri">Wartungsmodus beenden</button></form>{% endif %}
 {% elif can("system.maintenance") %}<form method="post" action="/maintenance"><input type="hidden" name="action" value="on"><input type="hidden" name="back" value="/settings/maintenance">
 <div class="row"><div style="flex:0 0 220px"><label for="mhours">Dauer</label><select name="hours" id="mhours"><option value="1">1 Stunde</option><option value="2">2 Stunden</option><option value="4">4 Stunden</option><option value="8">8 Stunden</option><option value="24">24 Stunden</option><option value="72">3 Tage</option><option value="168">1 Woche</option><option value="">bis zum Datum bzw. bis ich beende</option></select></div>
@@ -3349,7 +3347,7 @@ scope();
 {% if gpage == "mqtt" %}
 <form method="post" class="card" id="mqtt" autocomplete="off"><input type="hidden" name="section" value="mqtt"><h2>MQTT für Home Assistant</h2>
 <p class="mut" style="margin-top:-4px">Sendet Status und Fortschritt aller Aufgaben live an einen MQTT-Broker (z. B. Mosquitto in Home Assistant). Mit MQTT-Discovery erscheinen die Aufgaben in Home Assistant automatisch als Gerät „MirrorSync“ mit Sensoren.</p>
-{% if mq.enabled %}<div class="msg {{ 'ok' if mq.connected else 'err' }}" style="margin:0 0 10px">{% if mq.connected %}✔ {{ _("Verbunden seit {0}", mq.since) }} · {{ _("{0} Nachrichten gesendet", mq.messages) }}{% else %}✖ Nicht verbunden{% if mq.error %}: {{ mq.error }}{% endif %}{% endif %}</div>{% endif %}
+{% if mq.enabled %}<div class="msg {{ 'ok' if mq.connected else 'err' }}" style="margin:0 0 10px">{% if mq.connected %}✔ {{ _("Verbunden seit {0}", mq.since|dt) }} · {{ _("{0} Nachrichten gesendet", mq.messages) }}{% else %}✖ Nicht verbunden{% if mq.error %}: {{ mq.error }}{% endif %}{% endif %}</div>{% endif %}
 <label class="check"><input type="checkbox" name="mqtt_enabled" {{ "checked" if s.mqtt_enabled }}> MQTT einschalten</label>
 <div class="row"><div style="flex:2 1 260px"><label for="mqtt_host">Broker (Name oder IP-Adresse)</label><input type="text" name="mqtt_host" id="mqtt_host" value="{{ s.mqtt_host or '' }}" placeholder="z. B. 192.168.1.10 oder homeassistant.local"></div>
 <div style="flex:0 0 140px"><label for="mqtt_port">Port</label><input type="text" inputmode="numeric" name="mqtt_port" id="mqtt_port" value="{{ s.mqtt_port or '1883' }}"></div></div>
@@ -3448,7 +3446,7 @@ scope();
 {% else %}<div class="kv"><b>Docker-Socket</b><span><span class="tag">nicht eingebunden</span></span></div>
 <p class="hint">MirrorSync kann sich selbst aktualisieren, wenn der Docker-Socket in den Container eingebunden ist (in der Compose-Datei unter <code>volumes:</code> die Zeile <code>- /var/run/docker.sock:/var/run/docker.sock</code>). Achtung: Wer den Socket hat, hat volle Kontrolle über alle Container auf dem Host. Ohne Socket aktualisierst du wie bisher über Dockhand, Portainer oder <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>{% if su.reason and su.reason != "socket" %}<p class="hint fehler"><span>Socket gefunden, aber Docker antwortet nicht:</span> <code>{{ su.reason }}</code></p>{% endif %}{% endif %}</div>{% endif %}
 <div class="card" id="history"><h2>Verlauf</h2>
-{% if upd_hist %}<table><tr><th>Wann</th><th>Von → nach</th><th>Ergebnis</th></tr>{% for h in upd_hist %}<tr><td>{{ h.ts[8:10] }}.{{ h.ts[5:7] }}. {{ h.ts[11:16] }}</td><td>{{ h.target }}</td><td>{% if h.ok %}<span class="tag ok">ok</span>{% else %}<span class="tag fehler" title="{{ h.detail }}">fehlgeschlagen</span>{% endif %}</td></tr>{% endfor %}</table>
+{% if upd_hist %}<table><tr><th>Wann</th><th>Von → nach</th><th>Ergebnis</th></tr>{% for h in upd_hist %}<tr><td>{{ h.ts|dtshort }}</td><td>{{ h.target }}</td><td>{% if h.ok %}<span class="tag ok">ok</span>{% else %}<span class="tag fehler" title="{{ h.detail }}">fehlgeschlagen</span>{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p class="mut">Noch keine Selbst-Updates.</p>{% endif %}</div></div>
 {% if old_imgs is not none %}<div class="card" id="images"><h2>Alte MirrorSync-Images</h2>
 {% if old_imgs %}<table><tr><th>Version</th><th>Image-Tag</th><th>Erstellt</th><th>Größe</th></tr>{% for im in old_imgs %}<tr><td>{{ "v" ~ im.version if im.version else "–" }}</td><td><code>{{ im.tags|join(", ") or im.id[7:19] }}</code></td><td>{{ im.created }}</td><td>{{ (im.size / 1048576)|round|int }} MB</td></tr>{% endfor %}</table>
@@ -3651,7 +3649,7 @@ f.net.value=ip;f.minutes.value=parseInt(d)||0;f.note.value='aus dem Anmeldeverla
 {% if entries %}<div class="atools"><button type="button" class="btn sm" onclick="audAll(true)">Alle aufklappen</button> <button type="button" class="btn sm" onclick="audAll(false)">Alle zuklappen</button></div>
 <table class="audit"><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th class="hide-sm">Kurz</th><th></th></tr>
 {% for e in entries %}<tr class="arow" data-i="{{ loop.index }}" title="Klicken für alle Details" tabindex="0" aria-expanded="false">
-<td style="white-space:nowrap"><small>{{ e.ts[8:10] }}.{{ e.ts[5:7] }}. {{ e.ts[11:16] }}</small></td>
+<td style="white-space:nowrap"><small>{{ e.ts|dtshort }}</small></td>
 <td><a href="?user={{ e.user|urlencode }}">{{ e.user }}</a></td>
 <td><a class="tag" href="?cat={{ e.cat }}" style="text-decoration:none">{{ cats.get(e.cat, e.cat) }}</a> <b>{{ e.action }}</b>{% if e.target %} <span>{{ e.target }}</span>{% endif %}</td>
 <td class="hide-sm ashort">{% if e.changes and e.action not in ("angelegt", "gelöscht") %}{% set labs = e.changes|map(attribute="label")|list %}{{ labs[:3]|join(", ") }}{% if labs|length > 3 %} {{ _("und {0} weitere", labs|length - 3) }}{% endif %}{% elif e.changes %}{{ _("{0} Felder", e.changes|length) }}{% if e.detail %} · {{ e.detail }}{% endif %}{% elif e.detail %}{{ e.detail }}{% endif %}</td>
@@ -3659,7 +3657,7 @@ f.net.value=ip;f.minutes.value=parseInt(d)||0;f.note.value='aus dem Anmeldeverla
 <tr class="adet" id="ad-{{ loop.index }}" hidden><td colspan="5"><div class="adbox">
 
 <table class="adt">
-<tr><th>Zeit</th><td>{{ e.ts[8:10] }}.{{ e.ts[5:7] }}.{{ e.ts[:4] }} {{ e.ts[11:] }}</td></tr>
+<tr><th>Zeit</th><td>{{ e.ts|dt }}</td></tr>
 <tr><th>Ausgeführt von</th><td>{{ e.user }}</td></tr>
 {% if e.ip %}<tr><th>IP-Adresse</th><td><code>{{ e.ip }}</code> {{ e.flag }} {{ e.country }}</td></tr>{% endif %}
 <tr><th>Bereich</th><td>{{ cats.get(e.cat, e.cat) }}</td></tr>
@@ -3748,7 +3746,7 @@ function askParent(el,j,s){const bad=descendants(j.id);const opts=D.order.filter
   ok.onclick=()=>api('/schedules/job/'+j.id,{trigger:'after',after_job:box.querySelector('.par').value,when:box.querySelector('.wh').value,enabled:true}).then(r=>r&&reload())}
 function timeRow(j){const el=document.createElement('div');el.className='sch';const pc=parseCron(j.schedule);
   const days=pc?pc.days:[1,2,3,4,5,6,0];
-  el.innerHTML=nameCell(j,'<small class="mut">'+(j.enabled&&j.next_run?'nächster Lauf '+esc(j.next_run):'<span class="fehler">Zeitplan aus</span>')+'</small>')+
+  el.innerHTML=nameCell(j,'<small class="mut">'+(j.enabled&&j.next_run?'nächster Lauf '+esc(msDt(j.next_run)):'<span class="fehler">Zeitplan aus</span>')+'</small>')+
    '<div class="ctl">'+trigSelect(j)+
    (pc?'<input type="time" class="tm" value="'+pc.t+'"><span class="days">'+[1,2,3,4,5,6,0].map(d=>'<label><input type="checkbox" value="'+d+'"'+(days.includes(d)?' checked':'')+'><span>'+DD[(d+6)%7]+'</span></label>').join('')+'</span>'
        :'<input type="text" class="cr" value="'+esc(j.schedule)+'" style="width:150px" title="Cron-Ausdruck">')+
@@ -3762,7 +3760,7 @@ function timeRow(j){const el=document.createElement('div');el.className='sch';co
 function liveRow(j){const el=document.createElement('div');el.className='sch';const ev=(j.full||'').match(/^@every\s+(\d+)\s*([mh])$/);
   const pc=ev?null:(j.full?parseCron(j.full):parseCron('0 3 * * *'));const days=pc?pc.days:[1,2,3,4,5,6,0];
   const kind=ev?'every':(pc||!j.full?'time':'cron');const fast=j.live_mode==='fast',tw=j.direction==='bisync';
-  el.innerHTML=nameCell(j,'<small class="mut">'+(j.enabled?esc(j.live_text)+' · '+esc(j.full_text)+(fast&&j.next_run?' (nächster '+esc(j.next_run)+')':'')+(j.live_checked?' · zuletzt geprüft '+esc(j.live_checked.slice(11,16)):''):'<span class="fehler">Live aus</span>')+'</small>')+
+  el.innerHTML=nameCell(j,'<small class="mut">'+(j.enabled?esc(j.live_text)+' · '+esc(j.full_text)+(fast&&j.next_run?' (nächster '+esc(msDt(j.next_run))+')':'')+(j.live_checked?' · zuletzt geprüft '+esc(msDt(j.live_checked,'hm')):''):'<span class="fehler">Live aus</span>')+'</small>')+
    '<div class="ctl">'+trigSelect(j)+
    '<select class="lm" title="'+'Bei jeder Runde'+'"'+(tw?' style="display:none"':'')+'><option value="mirror"'+(fast?'':' selected')+'>'+'🪞 Wie Spiegeln (inkl. Löschen)'+'</option><option value="fast"'+(fast?' selected':'')+'>'+'⚡ Schnell (ohne Löschen)'+'</option></select>'+
    '<span>alle</span><input type="number" class="iv" min="1" max="1440" value="'+j.interval+'" style="width:70px"><span>Min.</span>'+
@@ -3828,8 +3826,8 @@ function render(){
   man.forEach(j=>md.append(manualRow(j)));if(!man.length)md.innerHTML='<div class="empty-drop" style="margin-left:0">Keine manuellen Aufgaben.'+(E?' Aus einer Kette hierher ziehen, um sie herauszunehmen.':'')+'</div>';
 }
 function chainBox(root,items){const r=D.jobs[root];const b=document.createElement('div');b.className='chainbox';b.dataset.root=root;
-  const how=r.trigger==='time'?('🕒 '+esc(r.text||r.schedule)+(r.enabled&&r.next_run?' · nächster Lauf '+esc(r.next_run):' · Zeitplan aus'))
-    :r.trigger==='live'?('⚡ '+esc(r.live_text)+' · Folgeaufgaben nach dem vollen Abgleich'+(r.next_run?' ('+esc(r.next_run)+')':'')):'✋ '+'manuell';
+  const how=r.trigger==='time'?('🕒 '+esc(r.text||r.schedule)+(r.enabled&&r.next_run?' · nächster Lauf '+esc(msDt(r.next_run)):' · Zeitplan aus'))
+    :r.trigger==='live'?('⚡ '+esc(r.live_text)+' · Folgeaufgaben nach dem vollen Abgleich'+(r.next_run?' ('+esc(msDt(r.next_run))+')':'')):'✋ '+'manuell';
   b.innerHTML='<div class="chainhead"><div class="nm"><b>'+esc(r.name)+'</b><small class="mut">'+how+'</small></div><small class="mut">Start der Kette</small></div><div class="drop"></div>';
   const z=b.querySelector('.drop');items.forEach(id=>z.append(chainRow(D.jobs[id])));
   if(!items.length)z.innerHTML='<div class="empty-drop">Aufgabe hierher ziehen</div>';
@@ -3874,7 +3872,7 @@ render();
 {% if x.error %}<p class="fehler"><span>Fehler in dieser Kachel:</span> {{ x.error }}</p>
 {% elif x.view == "number" %}<div class="dnums">{% for n in x.numbers %}<a {% if n.link %}href="{{ n.link }}"{% endif %}><b class="{{ n.cls }}">{{ n.value }}</b><span>{{ n.label }}</span></a>{% endfor %}</div>
 {% elif x.view == "list" %}{% if x.rows %}<table>{% if x.cols|selectattr('label')|list %}<tr>{% for c in x.cols %}<th class="{{ 'num' if c.key in ('copied','deleted','errors') }}">{{ c.label }}</th>{% endfor %}</tr>{% endif %}
-{% for r in x.rows %}<tr {% if r.link %}class="click" data-href="{{ r.link }}"{% endif %}>{% for c in x.cols %}{% set v = r.get(c.key) %}<td class="{{ 'num' if c.key in ('copied','deleted','errors') }}{{ ' mut' if c.key in ('started','start','last_run','at','time','ts') }}">{% if c.key == "status_text" %}<span class="tag {{ r.status }}">{{ v }}</span>{% elif c.key in ("name", "label") %}<b>{{ v }}</b>{% else %}{{ "–" if v is none or v == "" else v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</table>{% if x.total > x.rows|length %}<p class="mut" style="margin:6px 0 0"><small><span>weitere Einträge:</span> {{ x.total - x.rows|length }}</small></p>{% endif %}
+{% for r in x.rows %}<tr {% if r.link %}class="click" data-href="{{ r.link }}"{% endif %}>{% for c in x.cols %}{% set v = r.get(c.key) %}{% if c.key in ('started','start','last_run','next_run','at','time','ts') %}{% set v = v|dt %}{% endif %}<td class="{{ 'num' if c.key in ('copied','deleted','errors') }}{{ ' mut' if c.key in ('started','start','last_run','at','time','ts') }}">{% if c.key == "status_text" %}<span class="tag {{ r.status }}">{{ v }}</span>{% elif c.key in ("name", "label") %}<b>{{ v|label }}</b>{% else %}{{ "–" if v is none or v == "" else v|label }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</table>{% if x.total > x.rows|length %}<p class="mut" style="margin:6px 0 0"><small><span>weitere Einträge:</span> {{ x.total - x.rows|length }}</small></p>{% endif %}
 {% else %}<p class="mut">Keine Einträge.</p>{% endif %}
 {% elif x.view == "bar" %}{% if x.bars %}{% for b in x.bars %}<div class="dbarrow"><span class="dbl">{% if b.link %}<a href="{{ b.link }}">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span><span class="dbt"><i class="{{ b.cls }}" style="width:{{ [100, (100 * b.value / (b.max or 1))|round|int]|min }}%"></i></span><span class="dbv">{{ b.text }}</span></div>{% endfor %}
 {% else %}<p class="mut">Keine Einträge.</p>{% endif %}
@@ -4266,7 +4264,7 @@ table.cmpt td,table.cmpt th{text-align:right}table.cmpt td:first-child,table.cmp
 <div class="stat"><div class="k">Überzählige Kopien</div><div class="v">{{ d.dup_files }}</div></div>
 <div class="stat"><div class="k">Mögliche Ersparnis</div><div class="v">{{ (d.wasted or 0)|hbytes }}</div></div>
 </div>
-<div class="card"><h2>Gefundene Doppelte <small class="mut">{{ _("Stand {0}", d.at) }}{% if d.mode == "size" %} · nur gleiche Größe, Inhalt nicht geprüft{% elif d.mode == "name" %} · gleicher Name und Größe{% endif %}</small></h2>
+<div class="card"><h2>Gefundene Doppelte <small class="mut">{{ _("Stand {0}", d.at|dt) }}{% if d.mode == "size" %} · nur gleiche Größe, Inhalt nicht geprüft{% elif d.mode == "name" %} · gleicher Name und Größe{% endif %}</small></h2>
 {% if not d.groups %}<div class="empty">Keine doppelten Dateien gefunden.</div>{% else %}
 <table><tr><th>Dateien</th><th class="nw">Größe je Datei</th><th class="nw">Kopien</th><th class="nw">Ersparnis</th></tr>
 {% for gr in d.groups %}<tr><td><code style="white-space:pre-wrap;overflow-wrap:anywhere">{{ gr.paths|join("\n") }}</code></td><td class="num">{{ gr.size|hbytes }}</td><td class="num">{{ gr.count }}</td><td class="num">{{ gr.wasted|hbytes }}</td></tr>{% endfor %}</table>
@@ -4288,3 +4286,5 @@ from templates162 import NEW as _N162  # noqa: E402
 TEMPLATES.update(_N162)
 from templates163 import NEW as _N163  # noqa: E402
 TEMPLATES.update(_N163)
+from templates164 import NEW as _N164  # noqa: E402
+TEMPLATES.update(_N164)

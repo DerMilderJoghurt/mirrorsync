@@ -73,20 +73,20 @@ def _fmt_time(text):
     except ValueError:
         return text or ""
     days = (datetime.date.today() - d.date()).days
-    hm = d.strftime("%H:%M")
+    hm = core.datefmt.hm(d)
     if days == 0:
         return _t("heute {0}", hm)
     if days == 1:
         return _t("gestern {0}", hm)
-    return d.strftime("%d.%m.") + " " + hm
+    return core.datefmt.short(d)
 
 
 def _next_text(nv):
     if not nv.get("next_at"):
         return {"manual": _t("nur von Hand"), "paused": _t("pausiert"), "off": _t("kein Zeitplan"),
                 "parent_running": _t("nach der laufenden Vorgängeraufgabe")}.get(nv.get("next_kind") or "", "–")
-    hm, day = nv.get("next_hm") or "", nv.get("next_day")
-    txt = _t("heute {0}", hm) if day == 0 else (_t("morgen {0}", hm) if day == 1 else nv["next_at"].strftime("%d.%m.") + " " + hm)
+    hm, day = core.datefmt.hm(nv.get("next_hm") or ""), nv.get("next_day")
+    txt = _t("heute {0}", hm) if day == 0 else (_t("morgen {0}", hm) if day == 1 else core.datefmt.short(nv["next_at"]))
     if nv.get("next_kind") == "after":
         txt += " " + _t("(geschätzt)")
     return txt

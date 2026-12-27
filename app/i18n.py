@@ -12,7 +12,13 @@ Wie uebersetzt wird:
   entsteht eine eigene Template-Fassung ("en::index.html").
 * Ausgaben {{ … }} laufen durch t(): ein genauer Treffer im Katalog oder ein Muster mit {0} (z. B. Meldungen
   aus dem Programm wie "Sicherung {0} gelöscht.") wird uebersetzt, alles andere bleibt unveraendert.
-* Im Python-Code: t("Text") oder t("Text {0}", wert) mit der Sprache der aktuellen Anfrage."""
+* Im Python-Code: t("Text") oder t("Text {0}", wert) mit der Sprache der aktuellen Anfrage.
+* Namen aus Daten (Aufgaben, Benutzer, Ordner …) werden nie uebersetzt: siehe uirules.py und data_names.
+
+Eigene Sprachdateien (seit 1.64.0, langfiles.py) liegen in config/languages/<code>.json und gelten vor den
+mitgelieferten. Weil Uebersetzungen in den Quelltext der Templates eingesetzt werden, prueft check_text() jeden Text aus
+einer eigenen Datei, beim Hochladen und noch einmal beim Laden."""
+import collections
 import json
 import os
 import re
@@ -24,30 +30,119 @@ DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "i18n")
 _cat = {}          # code -> {quelltext: uebersetzung}
 _pat = {}          # code -> [(regex, schluessel, laengster Textteil)]
 _names = {SOURCE: "Deutsch"}
+_shipped = {}      # code -> mitgelieferter Katalog
+_custom = {}       # code -> eigener Katalog (nur gepruefte Texte)
+_universe = ()     # alle Quelltexte der mitgelieferten Kataloge
+CUSTOM_DIR = None  # config/languages, von app.py gesetzt
 _lock = threading.Lock()
 _local = threading.local()
 default_lang = DEFAULT     # Systemsprache (Einstellung "language"), von app.py gesetzt
 resolver = None            # Funktion: Sprache der aktuellen Anfrage oder None
+data_names = None          # Funktion: Menge aller Namen aus Daten (Aufgaben, Benutzer …), von app.py gesetzt
 PH = re.compile(r"\{(\d+)\}")
 
 
+CODE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
+_SIG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}|\$\{[^}]*\}|\{\w+\}|<[^<>]*>|&#?\w+;?|\\\\.|[<>{}`\\\\]", re.S)
+_EXPR = re.compile(r"\{\{.*?\}\}", re.S)
+_FREE = {"&nbsp;", "&thinsp;", "&#8239;", "&#160;", "&amp;"}   # Leerzeichen, z. B. im Franzoesischen vor : und !
+
+
+_LIT = re.compile(r"""(==|!=)?(\s*)(?:"([^"'\\{}<>]*)"|'([^"'\\{}<>]*)')""")
+_TATTR = re.compile(r'(\s(?:title|placeholder|aria-label|alt)=)"[^"{}<>&`\\]*"')
+_PLURAL = re.compile(r'^\{\{\s*…\s*if ([\w.]+) [=!]= 1(?:\s+else\s+…)?\s*\}\}$')   # {{ "e" if n != 1 }}
+_PSEUDO = re.compile(r"^<([^\W\d][^\s<>=/\"']*)( [^<>=\"'/]*)?>$")                  # <Name>, <Gruppen-ID>: kein HTML
+HTML_TAGS = frozenset("""a abbr acronym address animate applet area article aside audio b base basefont bdi bdo bgsound big blink
+ blockquote body br button canvas caption center circle cite code col colgroup command content data datalist dd defs del desc
+ details dfn dialog dir div dl dt element ellipse em embed fieldset figcaption figure filter font footer foreignobject form
+ frame frameset g h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe image img input ins isindex kbd keygen label legend li
+ line link listing main map mark marquee mask math menu menuitem meta meter multicol nav nextid nobr noembed noframes noscript
+ object ol optgroup option output p param path pattern picture plaintext polygon polyline portal pre progress q rb rect rp rt
+ rtc ruby s samp script search section select set shadow slot small source spacer span stop strike strong style sub summary
+ sup svg switch symbol table tbody td template text textarea tfoot th thead time title tr track tspan tt u ul use var video
+ view wbr xmp""".split())
+
+
+def _norm(tok):
+    """Uebersetzbare Teile innerhalb eines Platzhalters oder Tags ausblenden: Texte in {{ "a" if x else "b" }} (nicht
+    die Vergleichswerte nach ==), Attribute wie title und Platzhalter wie <Name>, die kein HTML sind."""
+    if tok.startswith("{{"):
+        return _LIT.sub(lambda m: m.group(0) if m.group(1) else m.group(2) + "…", tok)
+    if tok.startswith("<"):
+        m = _PSEUDO.match(tok)
+        if m and m.group(1).lower() not in HTML_TAGS:
+            return "<…>"
+        return _TATTR.sub(r'\1"…"', tok)
+    return tok
+
+
+def signature(text):
+    """Alles, was in Original und Uebersetzung gleich sein muss: Platzhalter, HTML-Tags, Entities, Sonderzeichen."""
+    return collections.Counter(_norm(x) for x in _SIG.findall(text) if x not in _FREE)
+
+
+def _plurals(sig):
+    """Mehrzahl-Endungen herausnehmen: Wie viele es davon gibt, haengt von der Sprache ab. Liefert ihre Variablen."""
+    found = {k: m.group(1) for k in sig for m in [_PLURAL.match(k)] if m}
+    for k in found:
+        del sig[k]
+    return set(found.values())
+
+
+def check_text(key, value):
+    """Grund (deutscher Text), warum eine Uebersetzung nicht genommen wird, oder None."""
+    if len(value) > 4 * len(key) + 200:
+        return "viel länger als das Original"
+    want, have = signature(key), signature(value)
+    extra = _plurals(have) - _plurals(want)
+    if extra or want != have:
+        diff = list((want - have) | (have - want))
+        if any(x[0] in "<>&`$" for x in diff):
+            return "HTML oder Sonderzeichen anders als im Original"
+        return "Platzhalter anders als im Original"
+    if _EXPR.sub("", value).count('"') > _EXPR.sub("", key).count('"'):     # in {{ … }} hat signature() sie schon geprueft
+        return "gerades Anführungszeichen, das im Original nicht vorkommt"
+    if any(ord(c) < 32 or c in "\x7f\u2028\u2029" for c in value if c not in key):
+        return "Zeilenumbruch oder Steuerzeichen, das im Original nicht vorkommt"
+    return None
+
+
+def _read(path):
+    """(meta, texte) einer Sprachdatei oder None."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError("kein Objekt")
+    except (OSError, ValueError) as e:
+        print(f"Sprachdatei {os.path.basename(path)} nicht lesbar: {e}", flush=True)
+        return None
+    meta = data.pop("_meta", {})
+    return meta if isinstance(meta, dict) else {}, {k: v for k, v in data.items() if isinstance(v, str) and v}
+
+
+def _files(folder):
+    if not folder or not os.path.isdir(folder):
+        return []
+    return [(f[:-5], os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".json") and CODE.match(f[:-5])]
+
+
 def load():
-    global _cat, _pat
-    cats, pats = {}, {}
-    if os.path.isdir(DIR):
-        for f in sorted(os.listdir(DIR)):
-            if not f.endswith(".json"):
-                continue
-            code = f[:-5]
-            try:
-                with open(os.path.join(DIR, f), encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except (OSError, ValueError) as e:
-                print(f"Sprachdatei {f} nicht lesbar: {e}", flush=True)
-                continue
-            meta = data.pop("_meta", {}) if isinstance(data.get("_meta"), dict) else {}
-            _names[code] = meta.get("name") or code
-            cats[code] = {k: v for k, v in data.items() if isinstance(v, str) and v}
+    global _cat, _pat, _names, _shipped, _custom, _universe
+    shipped, custom, names, pats = {}, {}, {SOURCE: "Deutsch"}, {}
+    for code, path in _files(DIR):
+        got = _read(path)
+        if got:
+            names[code] = got[0].get("name") or code
+            shipped[code] = got[1]
+    universe = {k: None for c in shipped.values() for k in c}
+    for code, path in _files(CUSTOM_DIR):
+        got = _read(path) if code != SOURCE else None
+        if got:
+            if code not in shipped:
+                names[code] = str(got[0].get("name") or code)[:40]
+            custom[code] = {k: v for k, v in got[1].items() if k in universe and check_text(k, v) is None}
+    cats = {c: dict(shipped.get(c, {}), **custom.get(c, {})) for c in {**shipped, **custom}}
     for code, cat in cats.items():
         lst = []
         for k in cat:
@@ -62,13 +157,20 @@ def load():
         lst.sort(key=lambda x: -len(x[2]))
         pats[code] = lst
     with _lock:
-        _cat, _pat = cats, pats
+        _cat, _pat, _names, _shipped, _custom, _universe = cats, pats, names, shipped, custom, tuple(universe)
 
 
 def languages():
     """[(code, Name)] fuer Auswahllisten, Englisch zuerst."""
     codes = sorted(set(_cat) | {SOURCE}, key=lambda c: (c != DEFAULT, _names.get(c, c).lower()))
     return [(c, _names.get(c, c)) for c in codes]
+
+
+def user_choice(value, header=None):
+    """Eigene Wahl eines Benutzers als feste Sprache: "" = Vorgabe, "browser" = aus Accept-Language."""
+    if value == "browser":
+        return from_header(header) or ""
+    return value if value and valid(value) else ""
 
 
 def valid(code):
@@ -108,12 +210,21 @@ def _match(text, lang, depth):
             if not m:
                 continue
             tr = _cat[code][key]
-            vals = {}
+            vals, names = {}, _known_names()
             for name, v in m.groupdict().items():
                 idx = name[1:].split("_")[0]
-                vals[idx] = translate(v, lang, depth + 1) if depth < 3 else v
+                vals[idx] = translate(v, lang, depth + 1) if depth < 3 and v not in names else v
             return PH.sub(lambda mm: vals.get(mm.group(1), mm.group(0)), tr)
     return None
+
+
+def _known_names():
+    if data_names:
+        try:
+            return data_names()
+        except Exception:  # noqa: BLE001
+            pass
+    return ()
 
 
 def translate(text, lang=None, depth=0):
@@ -185,9 +296,10 @@ def translate_deep(obj, keys=("description", "summary", "instructions", "title")
 def from_header(value):
     """Erste passende Sprache aus Accept-Language ('es-ES,es;q=0.9,en;q=0.8') oder None."""
     for part in (value or "").split(","):
-        code = part.split(";")[0].strip().lower()[:2]
-        if code and valid(code):
-            return code
+        full = part.split(";")[0].strip().lower()
+        for code in (full, full.split("-")[0]):
+            if code and valid(code):
+                return code
     return None
 
 

@@ -297,7 +297,7 @@ def _page(sid=None, e=None, msg=None, hint="", bad=False, status=200, done="", e
                    t_upl_hint=t("Du siehst den Inhalt des Ordners nicht. Gleichnamige Dateien werden nicht überschrieben, sondern umbenannt."))
     if e:
         ctx.update(name=e.get("name"), size=core.human_bytes(e.get("size") or 0), need_pw=bool(e.get("pw")),
-                   t_until=t("Link gültig bis {0}", time.strftime("%d.%m.%Y %H:%M", time.localtime(e.get("expires", 0)))))
+                   t_until=t("Link gültig bis {0}", core.datefmt.full(time.strftime("%Y-%m-%d %H:%M", time.localtime(e.get("expires", 0))))))
     resp = Response(render_template_string(PAGE, **ctx), status=status, mimetype="text/html")
     resp.headers["X-Robots-Tag"] = "noindex"
     resp.headers["Referrer-Policy"] = "no-referrer"

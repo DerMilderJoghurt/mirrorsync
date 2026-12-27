@@ -54,6 +54,7 @@ PERM_GROUPS = [
     ]),
     ("System", [
         ("system.settings", "allgemeine Einstellungen (z. B. Log-Aufbewahrung) ändern"),
+        ("system.languages", "Sprachdateien hochladen und entfernen (Oberfläche in weiteren Sprachen, eigene Texte)"),
         ("system.access", "Zugriff nach IP-Adresse und Land verwalten (Sperr- und Erlaubt-Listen)"),
         ("system.audit", "Audit-Log ansehen und exportieren"),
         ("system.api", "API-Keys verwalten (nur mit Rechten, die man selbst hat)"),

@@ -29,7 +29,7 @@ LABELS = {
     "autobackup_enabled": "automatische Sicherung", "autobackup_schedule": "Sicherungs-Zeitplan", "autobackup_dir": "Sicherungsziel",
     "autobackup_keep": "Sicherungen behalten (Anzahl)", "autobackup_days": "Sicherungen behalten (Tage)",
     "autobackup_logs": "Logs mitsichern", "autobackup_password": "Sicherungs-Passwort", "autobackup_notify": "Sicherung melden",
-    "autobackup_notify_skip": "auch ohne Änderung melden", "autobackup_channels": "Sicherung: Kanäle", "language": "Sprache", "lang": "Sprache",
+    "autobackup_notify_skip": "auch ohne Änderung melden", "autobackup_channels": "Sicherung: Kanäle", "language": "Sprache", "language_browser": "Sprache wie im Browser", "date_format": "Schreibweise Datum", "time_format": "Schreibweise Uhrzeit", "lang": "Sprache",
     "name": "Name", "source": "Quelle", "dest": "Ziel", "schedule": "Zeitplan", "enabled": "aktiv", "dry_run": "nur Testlauf",
     "versioning": "Versionierung", "checksum": "Prüfsumme", "no_delete": "Im Ziel nichts löschen", "window": "Zeitfenster", "compare": "Änderung erkennen an", "compare_window": "Toleranz (Sekunden)", "speed": "Tempo", "max_delete": "max. Löschungen", "extra_flags": "zusätzliche Optionen",
     "excludes": "Ausschlüsse", "selection": "Auswahl", "delete_excluded": "Ausgeschlossenes löschen", "include_source_dir": "Quellordner mitkopieren",

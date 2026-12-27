@@ -187,7 +187,7 @@ def owner_lang(k, depth=0):
         parent = next((x for x in keys().values() if x.get("name") == by[4:]), None)
         return owner_lang(parent, depth + 1) if parent else None
     u = core.store.get(by) if by else None
-    return (u.get("lang") or "") if u else None
+    return core.i18n.user_choice(u.get("lang")) if u else None
 
 
 def key_lang(k):
@@ -224,7 +224,7 @@ def authenticate(central=False):
         name, u = core.current_user()
         if name and not request.path.startswith("/mcp"):
             g.user, g.role = name, u["role"]
-            g.user_lang = explicit or u.get("lang") or core.i18n.default_lang
+            g.user_lang = explicit or core.i18n.user_choice(u.get("lang"), request.headers.get("Accept-Language")) or core.i18n.default_lang
             g.access = core.make_access(name, u["role"])
             g.api_key = None
             return None

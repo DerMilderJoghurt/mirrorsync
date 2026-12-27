@@ -817,7 +817,7 @@ def a_get_general(a):
     need("system.settings")
     s = core.load_settings()
     return {"logs": {k: s.get(k) for k in LOG_KEYS}, "security": {k: s.get(k) for k in SEC_KEYS},
-            "language": s.get("language") or core.i18n.default_lang,
+            "language": s.get("language") or core.i18n.default_lang, "language_defaults": core.langpage.defaults(),
             "languages": [{"code": c, "name": n} for c, n in core.i18n.languages()],
             "geoip": core.geoip.status(), "update": core.update_status(),
             "files": _files_cfg(s), "runs": _runs_cfg(s)}
@@ -1148,12 +1148,6 @@ def a_geoip(a):
     return ok(gui("POST", "/settings/general", form=form), geoip=core.geoip.status())
 
 
-@action("set_language", "PUT", "/settings/language", "system.settings", "Einstellungen",
-        "Systemsprache setzen (en, de, es, it, fr …).", {"language": S(STR)}, ["language"])
-def a_set_language(a):
-    return ok(gui("POST", "/settings/general", form={"section": "lang", "language": a.get("language", "")}))
-
-
 @action("get_bandwidth", "GET", "/settings/bandwidth", "system.settings", "Einstellungen",
         "Standard-Bandbreite: up/down immer in MB/s gespeichert (leer = unbegrenzt) und Zeitfenster rules=[{days:[0-6], start, end, up, down}]. "
         "unit ist die Anzeige-Einheit der GUI (MB/s oder Mbit/s, 1 MB/s = 8 Mbit/s).", ro=True)
@@ -1272,7 +1266,7 @@ def _user_view(name, u):
             "must_2fa": core.must_2fa(u), "totp_setup_pending": core.needs_2fa(u), "backup_codes_left": len(u.get("backup_codes") or []),
             "passkeys": [{k: p.get(k) for k in ("name", "created", "last_used", "count") if k in p} for p in u.get("passkeys") or []],
             "fail_count": u.get("fail_count", 0), "last_login": u.get("last_login", ""), "last_ip": u.get("last_ip", ""),
-            "last_country": u.get("last_country", ""), "created": u.get("created", ""), "language": u.get("lang", ""),
+            "last_country": u.get("last_country", ""), "created": u.get("created", ""), "language": u.get("lang", ""), "date_format": u.get("date_format", ""), "time_format": u.get("time_format", ""),
             "sidebar": "mini" if u.get("sidebar") == "mini" else "full",
             "groups": core.roles.groups_of(core.load_groups(), name)}
 
@@ -1292,7 +1286,8 @@ def a_get_user(a):
     return _user_view(*_user(a["name"]))
 
 
-USER_KEYS = ("name", "password", "role", "disabled", "lock_from", "lock_until", "unlock", "reset_2fa", "reset_passkeys", "require_2fa", "groups", "sidebar")
+USER_KEYS = ("name", "password", "role", "disabled", "lock_from", "lock_until", "unlock", "reset_2fa", "reset_passkeys", "require_2fa", "groups", "sidebar",
+             "language", "date_format", "time_format")
 USER_PROPS = {"password": S(STR, "nach der Kennwortrichtlinie (get_settings → security, pw_min_*)"), "role": S(STR, "Rollen-ID, siehe list_roles"), "disabled": S(BOOL),
               "lock_from": S(STR, "JJJJ-MM-TTTHH:MM, leer = keine"), "lock_until": S(STR, "JJJJ-MM-TTTHH:MM, leer = keine"),
               "unlock": S(BOOL, "automatische Sperre aufheben"), "reset_2fa": S(BOOL, "2FA zurücksetzen"),
@@ -1300,7 +1295,10 @@ USER_PROPS = {"password": S(STR, "nach der Kennwortrichtlinie (get_settings → 
                                      "Beim Anlegen ohne Angabe gilt die globale Einstellung (require_2fa_mode)"),
               "reset_passkeys": S(BOOL, "alle Passkeys entfernen"),
               "groups": dict(STRS, description="Gruppen-IDs (ersetzt die Mitgliedschaften; braucht groups.manage)"),
-              "sidebar": {"type": "string", "enum": ["full", "mini"], "description": "Seitenleiste der Oberfläche: full = ausgeklappt, mini = eingeklappt (nur Symbole)"}}
+              "sidebar": {"type": "string", "enum": ["full", "mini"], "description": "Seitenleiste der Oberfläche: full = ausgeklappt, mini = eingeklappt (nur Symbole)"},
+              "language": S(STR, "Sprache der Oberfläche für diesen Benutzer: Kürzel wie en, browser (wie im Browser) oder leer (Vorgabe für alle)"),
+              "date_format": S(STR, "Datum für diesen Benutzer: dmy., dmy/, dmy-, mdy/, iso oder leer (Vorgabe für alle)"),
+              "time_format": S(STR, "Uhrzeit für diesen Benutzer: 24, 12 oder leer (Vorgabe für alle)")}
 
 
 def _user_form(u, a):
@@ -1328,7 +1326,7 @@ def _user_form(u, a):
 
 
 @action("create_user", "POST", "/users", "users.manage", "Benutzer", "Benutzer anlegen.",
-        dict({"name": S(STR)}, **{k: v for k, v in USER_PROPS.items() if k in ("password", "role", "disabled", "lock_from", "lock_until", "require_2fa")}),
+        dict({"name": S(STR)}, **{k: v for k, v in USER_PROPS.items() if k in ("password", "role", "disabled", "lock_from", "lock_until", "require_2fa", "language", "date_format", "time_format")}),
         ["name", "password", "role"])
 def a_create_user(a):
     _check_keys(a, USER_KEYS)
@@ -1336,13 +1334,18 @@ def a_create_user(a):
     form["name"] = a.get("name", "")
     form.setdefault("password", a.get("password", ""))
     form.setdefault("password2", a.get("password", ""))
+    own = {k: a[k] for k in ("language", "date_format", "time_format") if k in a}
+    err = core.langpage.save_account(None, own)
+    if err:
+        raise ApiError(400, _t(err))
     msg = done(gui("POST", "/users/new", form=form))
+    core.langpage.save_account(core.store.find(a["name"]) or a["name"], own)
     return {"ok": True, "message": msg, "user": _user_view(*_user(a["name"]))}
 
 
 @action("update_user", "PATCH", "/users/{name}", "users.manage", "Benutzer",
         "Benutzer ändern: Rolle, Passwort, deaktivieren, Sperrzeitraum, Sperre aufheben, 2FA oder Passkeys zurücksetzen, "
-        "Seitenleiste ein- oder ausklappen (sidebar). "
+        "Seitenleiste ein- oder ausklappen (sidebar), Sprache und Schreibweise von Datum und Uhrzeit. "
         "Der letzte Admin bleibt immer erhalten.", dict({"name": S(STR)}, **USER_PROPS), ["name"])
 def a_update_user(a):
     _check_keys(a, USER_KEYS)
@@ -1350,8 +1353,14 @@ def a_update_user(a):
     side = a.pop("sidebar", None)
     if side is not None and side not in ("full", "mini"):
         raise ApiError(400, core.i18n.t("Ungültiger Wert für die Seitenleiste (mini oder full)."))
+    own = {k: a.pop(k) for k in ("language", "date_format", "time_format") if k in a}
+    if own:
+        err = core.langpage.save_account(name, own)
+        if err:
+            raise ApiError(400, _t(err))
+        core.audit_add("user", "geändert", name, core.audit.diff(u, core.store.get(name), "user"), detail="über MCP" if request.path.startswith("/mcp") else "über API")
     a["name"] = name
-    msg = done(gui("POST", f"/users/{name}/edit", form=_user_form(u, a))) if len(a) > 1 or side is None else ""
+    msg = done(gui("POST", f"/users/{name}/edit", form=_user_form(u, a))) if len(a) > 1 or (side is None and not own) else ""
     if side is not None and ("mini" if u.get("sidebar") == "mini" else "full") != side:
         core.store.update(name, sidebar="mini" if side == "mini" else "")
         txt = {"mini": "eingeklappt", "full": "ausgeklappt"}
