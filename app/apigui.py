@@ -26,7 +26,7 @@ ADMIN = "role:admin"      # Sicherung, Export und Import: wie in der GUI nur die
 # ---------------------------------------------------------------- interner GUI-Aufruf
 def gui(method, path, form=None, js=None, files=None, client=None, headers=None):
     br = {"user": g.user, "role": g.role, "access": g.access, "lang": g.get("user_lang") or "",
-          "key": g.get("api_key"), "out": {},
+          "key": g.get("api_key"), "owner": g.get("owner"), "out": {},
           "via": "MCP" if has_request_context() and request.path.startswith("/mcp") else "REST-API"}
     data = None
     if form is not None or files:
@@ -184,6 +184,10 @@ def _sensitive(typ):
         | {"token"}
 
 
+def _is_secret(k, sec):
+    return k in sec or bool(core.SECRET_OPT.search(k))
+
+
 def _remote_view(name):
     conf = core.remote_config(name)
     if conf is None or not g.access.remote_ok(name):
@@ -191,8 +195,8 @@ def _remote_view(name):
     sec = _sensitive(conf.get("type"))
     q = core._pending.get(name)
     return {"name": name, "type": conf.get("type"),
-            "options": {k: v for k, v in conf.items() if k not in sec and k != "type"},
-            "secrets_set": sorted(k for k in conf if k in sec and conf[k]),
+            "options": {k: v for k, v in conf.items() if not _is_secret(k, sec) and k != "type"},
+            "secrets_set": sorted(k for k in conf if conf[k] and _is_secret(k, sec)),
             "raw": core.remote_raw_view(name),
             "visible_to": core.remote_vis_map().get(name, "all"),
             "start_dir": core.remote_start(name),

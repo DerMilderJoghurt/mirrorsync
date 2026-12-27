@@ -4,7 +4,7 @@
 
 # MirrorSync – 1:1-Spiegelung mit Web-GUI und Zeitplänen
 
-Version **1.62.6** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
+Version **1.63.0** · Änderungen siehe [CHANGELOG.md](CHANGELOG.md) (englisch) · [English version](README.md)
 
 Ein Docker-Container, der Ordner **einweg 1:1 spiegelt** (wie FreeFileSync „Spiegeln"):
 Das Ziel wird exakt wie die Quelle, inklusive Löschungen. Als Sync-Motor dient
@@ -44,7 +44,7 @@ S3, lokale Ordner** und viele mehr, in jeder Kombination (z. B. SMB → WebDAV).
 - [Vorschau der Ordnerstruktur (seit 1.43.0)](#vorschau-der-ordnerstruktur-seit-1430)
 - [Nur einzelne Dateien und Ordner](#nur-einzelne-dateien-und-ordner)
 - [Prüfen und schützen (seit 1.52.0)](#prüfen-und-schützen-seit-1520)
-- **Neu in:** [1.62.6](#neu-in-1626) · [1.62.5](#neu-in-1625) · [1.62.4](#neu-in-1624) · [1.62.3](#neu-in-1623) · [1.62.2](#neu-in-1622) · [1.62.1](#neu-in-1621) · [1.62.0](#neu-in-1620) · [1.61.4](#neu-in-1614) · [1.61.3](#neu-in-1613) · [1.61.2](#neu-in-1612) · [1.61.1](#neu-in-1611) · [1.61.0](#neu-in-1610) · [1.60.8](#neu-in-1608) · [1.60.7](#neu-in-1607) · [1.60.6](#neu-in-1606) · [1.60.5](#neu-in-1605) · [1.60.4](#neu-in-1604) · [1.60.3](#neu-in-1603) · [1.60.2](#neu-in-1602) · [1.60.1](#neu-in-1601) · [1.60.0](#neu-in-1600) · [1.59.0](#neu-in-1590) · [1.58.0](#neu-in-1580)
+- **Neu in:** [1.63.0](#neu-in-1630) · [1.62.6](#neu-in-1626) · [1.62.5](#neu-in-1625) · [1.62.4](#neu-in-1624) · [1.62.3](#neu-in-1623) · [1.62.2](#neu-in-1622) · [1.62.1](#neu-in-1621) · [1.62.0](#neu-in-1620) · [1.61.4](#neu-in-1614) · [1.61.3](#neu-in-1613) · [1.61.2](#neu-in-1612) · [1.61.1](#neu-in-1611) · [1.61.0](#neu-in-1610) · [1.60.8](#neu-in-1608) · [1.60.7](#neu-in-1607) · [1.60.6](#neu-in-1606) · [1.60.5](#neu-in-1605) · [1.60.4](#neu-in-1604) · [1.60.3](#neu-in-1603) · [1.60.2](#neu-in-1602) · [1.60.1](#neu-in-1601) · [1.60.0](#neu-in-1600) · [1.59.0](#neu-in-1590) · [1.58.0](#neu-in-1580)
 - [Wiederherstellungs-Test, Sicherung nach Bereichen (seit 1.57.0)](#wiederherstellungs-test-sicherung-nach-bereichen-seit-1570)
 - [Einstellungen, Mehrfachauswahl und Ketten (seit 1.56.0)](#einstellungen-mehrfachauswahl-und-ketten-seit-1560)
 - [Übersichtliche Einstellungen (seit 1.55.0)](#übersichtliche-einstellungen-seit-1550)
@@ -160,7 +160,7 @@ Geänderte Dateien werden komplett neu übertragen (kein Delta wie bei rsync).
 
 ## Installation
 Das fertige Image liegt in der GitHub Container Registry: `ghcr.io/dermilderjoghurt/mirrorsync`
-(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.62.6` (feste Version),
+(für amd64 und arm64, z. B. Raspberry Pi). Tags: `latest` (neueste Version), `1.63.0` (feste Version),
 `1.40` (neuester Patch dieser Version). Das Image wird nur veröffentlicht, wenn sich die Versionsnummer ändert.
 Update-Prüfer wie Dockhand oder Watchtower melden deshalb nur dann ein Update, wenn es wirklich eine neue Version gibt.
 
@@ -387,6 +387,12 @@ In der Aufgabe unter **Prüfen und schützen**:
 - **`.nosync`**: Liegt in einem Ordner der Quelle eine Datei `.nosync`, wird er übersprungen; im Ziel bleibt er
   unberührt (bei neuen Aufgaben an).
 
+## Neu in 1.63.0
+- KI-Programme per Anmeldung verbinden (OAuth mit 2FA und Rolle), schlanker MCP-Server mit Suche, Plan und Bestätigung, Anleitungen
+  für 13 Programme, Liste, was über API und MCP nicht geht. API-Key auch ohne „Bearer“.
+- Tabellen mit Filter und verschiebbaren Spalten, Hinweis auf nicht gespeicherte Änderungen, mittlere Maustaste öffnet neue Tabs.
+- Feste Abläufe, die MCP-Tools wie `run_job` direkt aufrufen, bitte auf die REST-API umstellen (siehe [MCP-Server](#mcp-server)).
+
 ## Neu in 1.62.6
 - Zeitplan-Komponente aktualisiert (apscheduler 3.11.4, Dependabot): Fehlerbehebungen rund um die Zeitumstellung, keine neuen Funktionen.
 
@@ -607,7 +613,7 @@ Eine Aufgabe aus Home Assistant starten: `rest_command` mit `url: "https://sync.
 
 ### n8n als MCP-Client
 Im **AI Agent** den Node **MCP Client Tool** hinzufügen: Endpoint `https://sync.example.de/mcp`, Server Transport
-**HTTP Streamable**, Authentication **Header Auth** (Name `Authorization`, Wert `Bearer msk_…`).
+**HTTP Streamable**, Authentication **Bearer Auth** mit einem API-Key oder **MCP OAuth2**.
 
 ## Ziel verschlüsseln (seit 1.53.0)
 In der Aufgabe unter **🔒 Ziel verschlüsseln** den Haken setzen, ein Passwort (mind. 8 Zeichen) zweimal eingeben und
@@ -1180,7 +1186,7 @@ Unter **Einstellungen → API** legst du API-Keys an (Recht „API-Keys verwalte
 - **Bearbeiten**: Name, Rolle (Rechte), Ablaufdatum, IPs, Gruppen sowie **Aktiv/Deaktiviert**, eine
   **Pause** von–bis und **Zeitfenster** pro Wochentag (z. B. Mo–Fr 08:00–18:00, über Mitternacht geht auch).
   Außerhalb wird der Key abgelehnt, die Liste zeigt den Status. Den gerade benutzten Key kann man nicht
-  deaktivieren oder seine Rolle ändern. API `PATCH /api-keys/{id}`, MCP `update_api_key`.
+  deaktivieren oder seine Rolle ändern. API `PATCH /api-keys/{id}` (über MCP gesperrt).
 - **Widerrufen** sperrt ihn endgültig, er bleibt aber in der Liste.
   **Entfernen** entfernt ihn ganz (auch aus Gruppen), Einträge im Audit-Log bleiben. Den Key, mit dem man
   gerade über die API zugreift, kann man nicht löschen. API: `POST /api-keys/{id}/revoke` bzw.
@@ -1218,7 +1224,7 @@ curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json
 ```
 Fehler kommen als `{"error": "…"}` mit passendem Status (400, 401, 403, 404, 409, 429).
 
-**Alles aus der GUI geht auch per API und MCP** (seit 1.21.0): Zusätzlich zu den Aufgaben gibt es Endpunkte für
+**Fast alles aus der GUI geht auch per API** (seit 1.21.0) und über MCP (Ausnahmen siehe unten): Zusätzlich zu den Aufgaben gibt es Endpunkte für
 Zeitpläne und Ketten, Speicherorte (anlegen mit Assistent-Fragen, ändern, testen, neu anmelden, löschen),
 Benachrichtigungen und Vorlagen (seit 1.41.0 auch Kanäle anlegen: `setup_notification_channel` bzw.
 `POST /settings/notifications/channels/{webhook|smtp|telegram|apprise}` mit Feldern wie `url`, `host`, `token`,
@@ -1238,21 +1244,30 @@ Wiederherstellen. Die vollständige Liste steht in `/api/docs`.
 - Sprache der Antworten (Meldungen, Swagger-Texte, MCP-Tool-Beschreibungen): `?lang=en|de|es|it|fr`, sonst
   `Accept-Language`, sonst die Einstellung **„Sprache der API-Antworten“** am Key. Standard dort ist „Wie der
   Benutzer“: die Sprache des Benutzers, der den Key angelegt hat (Mein Konto → Sprache). Ist kein Benutzer
-  bekannt (z. B. gelöscht oder noch nicht angemeldet), antwortet die API auf Englisch. Per API/MCP: Feld
+  bekannt (z. B. gelöscht oder noch nicht angemeldet), antwortet die API auf Englisch. Per API: Feld
   `lang` bei `create_api_key`/`update_api_key`.
 **n8n:** HTTP-Request-Node mit „Header Auth“ (`Authorization` = `Bearer msk_…`). **Home Assistant:**
 `rest_command` bzw. `rest`-Sensor mit demselben Header, z. B. `POST …/jobs/<id>/run`.
 
 ### MCP-Server
-`https://sync.example.de/mcp` (Streamable HTTP, Antworten als JSON, ohne Sitzung), Anmeldung mit demselben
-Header. Tools: `status`, `list_jobs`, `get_job`, `job_history`, `job_log`, `run_job`, `stop_job`, `pause_job`,
-`resume_job`, `create_job`, `update_job`, `delete_job`, `list_remotes`, `browse`, `list_schedules`,
-`audit_log`, `list_users` und dazu alle Tools für die übrigen Bereiche (siehe oben, gleiche Namen wie in
-`/api/docs`, z. B. `create_remote`, `update_user`, `set_bandwidth`, `update_security_settings`). Der Client sieht nur die Tools, für die der Key das Recht hat; ein Key mit „Nur
-lesen“ bekommt also keine schreibenden Tools.
+Adresse `https://sync.example.de/mcp` (Streamable HTTP, ohne Sitzung). Anleitungen für Claude, ChatGPT, Gemini, Codex, Copilot,
+Cursor, n8n und andere stehen in MirrorSync unter **Einstellungen → KI-Programme (MCP)**.
 
-Beispiel für Clients mit JSON-Konfiguration (Claude Desktop, Cursor, VS Code u. a.; der Schlüssel heißt je nach
-Client `mcpServers` oder `servers`):
+- **Mit Anmeldung (OAuth, seit 1.63.0):** Adresse im Programm eintragen, in MirrorSync mit 2FA oder Passkey anmelden, Rolle wählen,
+  erlauben. Nötig sind eine öffentliche Adresse mit https (Einstellungen → Anmeldung und Sicherheit) und das Recht „API-Keys
+  verwalten“. Trennen: Einstellungen → KI-Programme (MCP) oder Mein Konto. Eine Verbindung endet auch bei einem neuen Passwort,
+  wenn der Benutzer deaktiviert wird und nach 30 Tagen ohne Nutzung.
+- **Mit API-Key:** `Authorization: Bearer msk_…`, `Authorization: msk_…` oder `X-API-Key: msk_…`.
+- **Werkzeuge:** `find_functions` (suchen), `describe_function` (Angaben ansehen), `read` (lesen), `plan_change` und
+  `execute_change`, dazu neun häufige zum Lesen: `status`, `list_jobs`, `get_job`, `job_history`, `job_log`, `list_remotes`,
+  `list_schedules`, `browse`, `get_health`. Die Funktionen heißen wie in `/api/docs`, z. B. `run_job` oder `create_remote`.
+- **Ändern in zwei Schritten:** `plan_change` prüft und zeigt Vorher, Nachher und Warnungen, `execute_change` führt genau diesen Plan
+  aus. Ein Plan gilt einmal, 30 Minuten und nur für denselben Zugang. `execute_change` im Programm nie dauerhaft freigeben.
+- **Gesperrt:** API-Keys und Webhooks anlegen oder ändern, Sicherungen herunterladen oder einspielen, MCP-Einstellungen. Benutzer, Rollen,
+  Gruppen, Zugriff, Sicherheit und eigene Befehle in Aufgaben erst nach dem Einschalten eines Schalters (Standard: aus).
+- **Feste Abläufe ohne KI** (z. B. in n8n) besser über die REST-API, dort gibt es keinen Plan mit Rückfrage.
+
+Beispiel für Programme mit JSON-Konfiguration (der Schlüssel heißt je nach Programm `mcpServers` oder `servers`):
 ```json
 {
   "mcpServers": {

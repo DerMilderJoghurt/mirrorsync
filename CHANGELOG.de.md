@@ -3,6 +3,29 @@
 Versionsnummern nach [SemVer](https://semver.org/lang/de/): MAJOR.MINOR.PATCH
 (MAJOR = inkompatible Änderung, MINOR = neue Funktion, PATCH = Fehlerbehebung).
 
+## 1.63.0 – 2026-12-27
+**KI-Programme sicher verbinden, schlanker MCP-Server, bequemere Tabellen**
+- **Anmelden statt Schlüssel kopieren (OAuth):** Im KI-Programm nur noch die Adresse `…/mcp` eintragen, sich mit 2FA oder
+  Passkey anmelden, eine Rolle wählen und erlauben. Verbundene Programme stehen unter Einstellungen → **KI-Programme (MCP)** und
+  unter „Mein Konto“ und lassen sich dort sofort trennen. Sie dürfen nie mehr als der Benutzer. API-Keys gehen weiter.
+- **API-Key mit und ohne „Bearer“:** `Authorization: Bearer msk_…`, `Authorization: msk_…` und `X-API-Key: msk_…` gehen.
+- **Schlanker MCP-Server:** 14 Werkzeuge mit Suche statt über 200 einzelner. Jede Änderung, jeder Start und jedes Löschen
+  kommt zuerst als Plan mit Vorher und Nachher (`plan_change`) und läuft erst nach einem Ja (`execute_change`). **Bitte beachten:**
+  Feste Abläufe, die z. B. `run_job` direkt per MCP aufrufen, müssen umgestellt werden, am besten auf die REST-API (unverändert).
+- **Über MCP gesperrt:** API-Keys und Webhooks anlegen oder ändern, Sicherungen herunterladen oder einspielen. Benutzer, Rollen,
+  Gruppen, Zugriff, Sicherheit und eigene Befehle in Aufgaben lassen sich ansehen, aber erst nach dem Einschalten eines
+  Schalters ändern (Standard: aus). Die REST-API ist davon nicht betroffen.
+- **Anleitungen** für Claude, ChatGPT, Gemini und 10 weitere Programme und eine Liste mit Begründung, **was über API und MCP
+  nicht geht** (auch `GET /api/v1/mcp/limits`).
+- **Tabellen:** Filter je Spalte, Spalten mit der Maus oder per Knopf verschieben, Breite ändern. Der Browser merkt sich die
+  Reihenfolge. Ist gefiltert, bleibt nur ausgewählt, was sichtbar ist.
+- **Nicht gespeicherte Änderungen:** Hinweis mit Speichern, Zur Stelle und Verwerfen und eine Rückfrage beim Verlassen der Seite.
+- **Mittlere Maustaste** öffnet anklickbare Zeilen, Kalendereinträge und Ordner im Datei-Browser in einem neuen Tab, wie Strg +
+  Linksklick.
+- **Sicherheit:** Zugangsschlüssel, die rclone nicht als Passwort kennzeichnet (z. B. `secret_access_key` bei S3), sind in der
+  Ansicht aller Einträge eines Speicherorts jetzt auch verdeckt, in der Oberfläche und in der API.
+- **Tests:** Der Ordner `tests/` enthält automatische Tests für Anmeldung, MCP-Server und Sperren.
+
 ## 1.62.6 – 2026-12-24
 **Komponenten aktualisiert (Dependabot), keine neuen Funktionen**
 - **apscheduler** (Zeitpläne) 3.11.3 → 3.11.4: Fehlerbehebungen, vor allem rund um die Umstellung auf Sommer- und Winterzeit.

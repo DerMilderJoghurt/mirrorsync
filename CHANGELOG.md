@@ -3,6 +3,29 @@
 Version numbers follow [SemVer](https://semver.org/): MAJOR.MINOR.PATCH
 (MAJOR = incompatible change, MINOR = new feature, PATCH = bug fix).
 
+## 1.63.0 – 2026-12-27
+**Connect AI programs securely, lean MCP server, more convenient tables**
+- **Sign in instead of copying a key (OAuth):** in the AI program just enter the address `…/mcp`, sign in with 2FA or a
+  passkey, choose a role and allow. Connected programs are listed under Settings → **AI programs (MCP)** and under "My account"
+  and can be disconnected there immediately. They never get more permissions than the user. API keys still work.
+- **API key with and without "Bearer":** `Authorization: Bearer msk_…`, `Authorization: msk_…` and `X-API-Key: msk_…` work.
+- **Lean MCP server:** 14 tools with search instead of more than 200 separate ones. Every change, start and deletion first comes
+  as a plan with before and after (`plan_change`) and only runs after a yes (`execute_change`). **Please note:** fixed workflows
+  that call e.g. `run_job` directly via MCP must be changed, preferably to the REST API (unchanged).
+- **Blocked over MCP:** creating or changing API keys and webhooks, downloading or importing backups. Users, roles, groups,
+  access, security and custom commands in jobs can be viewed, but only changed after turning on a switch (default: off).
+  The REST API is not affected.
+- **Guides** for Claude, ChatGPT, Gemini and 10 other programs and a list with reasons of **what is not possible via API and
+  MCP** (also `GET /api/v1/mcp/limits`).
+- **Tables:** filter per column, move columns with the mouse or by button, change their width. The browser remembers the order.
+  While filtered, only what is visible stays selected.
+- **Unsaved changes:** notice with Save, Show me and Discard, and a question when leaving the page.
+- **Middle mouse button** opens clickable rows, calendar entries and folders in the file browser in a new tab, like Ctrl +
+  left click.
+- **Security:** access keys that rclone does not mark as a password (e.g. `secret_access_key` for S3) are now also hidden in
+  the view of all entries of a storage location, in the interface and in the API.
+- **Tests:** the folder `tests/` contains automatic tests for sign-in, MCP server and blocks.
+
 ## 1.62.6 – 2026-12-24
 **Components updated (Dependabot), no new features**
 - **apscheduler** (schedules) 3.11.3 → 3.11.4: bug fixes, mainly around the switch to and from daylight saving time.

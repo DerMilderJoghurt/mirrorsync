@@ -20,7 +20,7 @@ NEW = {
 
 # ------------------------------------------------------------------ Notfallblatt
 "emergency.html": r"""{% extends "base.html" %}{% block title %}Einstellungen{% endblock %}{% block body %}{% include "tabs.html" %}{% set fl2 = session.pop('flash', None) %}{% if fl2 %}<div class="msg err flash" role="status">{{ fl2 }}</div>{% endif %}
-<form method="post" action="/emergency.pdf"><div class="card"><h2>🆘 Notfallblatt</h2>
+<form method="post" action="/emergency.pdf" data-nodirty><div class="card"><h2>🆘 Notfallblatt</h2>
 <p>Das PDF beschreibt für jede Aufgabe, wo die Daten liegen (Speicherort, Protokoll, Adresse, Pfad) und wie du ohne MirrorSync an sie herankommst: mit Explorer oder Finder, einem SFTP-Programm wie WinSCP oder FileZilla, mit rclone und bei Aufgaben vom Typ „Sicherung mit Versionen“ mit restic. Bei verschlüsselten Zielen stehen die nötigen rclone-Befehle drin.</p>
 <div class="msg info">🔒 Passwörter stehen <b>nicht</b> im Blatt. Es gibt Leerzeilen, um sie von Hand einzutragen. Das ausgefüllte Blatt sicher aufbewahren (Tresor, Vertrauensperson). Benutzernamen, Adressen und Pfade stehen drin.</div>
 {% if rows %}<table><tr><th class="selc"><input type="checkbox" checked aria-label="Alle auswählen" onclick="document.querySelectorAll('.emj').forEach(x=>x.checked=this.checked)"></th><th>Aufgabe</th><th class="hide-sm">Ziel</th></tr>

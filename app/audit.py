@@ -57,6 +57,8 @@ LABELS = {
     "cond_retry": "Neuer Versuch nach (Minuten)", "cond_max_wait": "Höchstens warten (Stunden)", "dest_lock_skip": "Sperre fürs selbe Ziel aus",
     "end_action": "Abschluss-Aktion", "end_when": "Abschluss-Aktion wann", "end_host": "Ausführen auf", "end_cmd": "Befehl", "end_sudo": "mit sudo ausführen",
     "notify_dry": "Bei Testläufen", "notify_rules": "Regeln",
+    "oauth_enabled": "KI-Programme dürfen sich anmelden", "oauth_require_2fa": "KI-Programme: 2FA nötig",
+    "mcp_admin_changes": "Benutzer und Sicherheit über MCP ändern", "oauth_redirects": "Erlaubte Rückadressen",
 }
 TRIGGERS = {"time": "Uhrzeit", "after": "nach Aufgabe", "manual": "manuell", "live": "Live"}
 

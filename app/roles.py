@@ -258,3 +258,36 @@ class Access:
         if ":" in path and not path.startswith("/"):   # rclone-Kurzform wie ":typ,option=wert:" kann Befehle starten (seit 1.62.5)
             return self.has("local.paths") and self.has("jobs.scripts")
         return self.has("local.paths")
+
+
+def _scope_and(a, b):
+    """Schnittmenge zweier Beschraenkungen ("all" oder Liste von IDs)."""
+    if a == "all":
+        return b
+    if b == "all":
+        return a
+    return [x for x in a if x in b]
+
+
+class LimitedAccess(Access):
+    """Rechte einer Rolle, begrenzt auf die eines Benutzers (KI-Programme ueber OAuth, seit 1.63.0).
+    Erlaubt ist nur, was die gewaehlte Rolle UND der Benutzer duerfen."""
+
+    def __init__(self, mine, role):
+        super().__init__(mine.user, role, {}, mine.remote_vis)
+        self.mine = mine
+        self.chosen = Access(mine.user, role, {}, mine.remote_vis)
+        self.chosen.principals = mine.principals
+        self.groups, self.principals = mine.groups, mine.principals
+        self.admin = mine.admin and self.chosen.admin
+        self.perms = mine.perms & self.chosen.perms
+        self.role_perms = self.perms
+        self.role = dict(role or {}, perms=sorted(self.perms), locked=self.admin,
+                         jobs=_scope_and(mine.role.get("jobs", "all"), (role or {}).get("jobs", "all")),
+                         remotes=_scope_and(mine.role.get("remotes", "all"), (role or {}).get("remotes", "all")))
+
+    def job_ok(self, job_id, job=None):
+        return self.mine.job_ok(job_id, job) and self.chosen.job_ok(job_id, job)
+
+    def remote_ok(self, name):
+        return self.mine.remote_ok(name) and self.chosen.remote_ok(name)

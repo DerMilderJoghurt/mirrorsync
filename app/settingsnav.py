@@ -18,6 +18,7 @@ PAGES = {
     "security": ("Anmeldung und Sicherheit", "/settings/security", "system.settings", "🔐"),
     "access": ("Zugriff", "/settings/access", "system.access", "🛡"),
     "api": ("API", "/settings/api", "system.api", "🔑"),
+    "mcp": ("KI-Programme (MCP)", "/settings/mcp", "system.api", "🧠"),
     "general": ("Allgemein", "/settings/general", "system.settings", "⚙"),
     "notify": ("Benachrichtigungen", "/settings", "notify.view", "🔔"),
     "backup": ("Sicherung", "/settings/backup", "admin", "💾"),
@@ -43,7 +44,7 @@ PAGES = {
 
 GROUPS = [
     ("Benutzer & Rechte", ["users", "roles", "groups"]),
-    ("Sicherheit", ["security", "access", "api"]),
+    ("Sicherheit", ["security", "access", "api", "mcp"]),
     ("System", ["general", "notify", "backup", "tags", "emergency"]),
     ("Wartung", ["automation", "maintenance", "updates", "restart", "logs"]),
     ("Monitoring", ["monitoring", "statuspage"]),
@@ -122,6 +123,12 @@ INDEX = [
     ("API und MCP", "api", "apimcp", "Swagger Claude n8n Home Assistant Schnittstelle"),
     ("API-Keys", "api", "keys", "Schlüssel Token"),
     ("Neuen API-Key erstellen", "api", "newkey", "Schlüssel Token anlegen"),
+    # KI-Programme (seit 1.63.0)
+    ("KI-Programm verbinden (Claude, ChatGPT, Gemini)", "mcp", "mcp", "MCP OAuth Assistent KI AI Connector anmelden Adresse Copilot Mistral"),
+    ("Verbundene KI-Programme trennen", "mcp", "conns", "OAuth Verbindung widerrufen Zugriff entziehen"),
+    ("Anleitung je KI-Programm", "mcp", "guide", "Claude Code Codex Gemini CLI Cursor VS Code n8n LM Studio Open WebUI Perplexity Grok"),
+    ("Was über API und MCP nicht geht", "mcp", "limits", "gesperrt Liste Grenzen verboten"),
+    ("Benutzer und Sicherheit über MCP ändern", "mcp", "mcpset", "Schalter Sperre Rückadresse Redirect 2FA"),
     # Zugriff
     ("Deine Verbindung", "access", "conn", "IP-Adresse Land"),
     ("Erlaubt-Liste", "access", "allow", "IP erlauben Whitelist Netz"),

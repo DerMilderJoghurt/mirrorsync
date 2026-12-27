@@ -543,6 +543,16 @@ SECTIONS = [
         ("Gespeicherte Sicherungen", "Herunterladen, wiederherstellen oder löschen. Nur für Admins."),
     ]),
     ("misc", "✨", "Oberfläche, App und Versionen", "/changelog", [
+        ("Tabellen filtern und Spalten verschieben",
+         "Über jeder Tabelle mit mehreren Zeilen stehen **🔎 Filter** (ein Feld je Spalte und eines für alle) und **⇆ Spalten**. Überschriften lassen sich "
+         "auch mit der Maus an eine andere Stelle ziehen, am rechten Rand ändert sich die Breite. Reihenfolge und Breite merkt sich "
+         "der Browser, **Zurücksetzen** stellt sie wieder her. Der Filter wirkt auf die angezeigten Zeilen. Ist gefiltert, bleibt "
+         "nur ausgewählt, was sichtbar ist."),
+        ("Nicht gespeicherte Änderungen",
+         "Ist ein Formular geändert und noch nicht gespeichert, steht oben ein Hinweis mit **Speichern**, **Zur Stelle** und "
+         "**Verwerfen**. Beim Verlassen der Seite fragt der Browser nach."),
+        ("Mittlere Maustaste",
+         "Zeilen und Ordner, die sich anklicken lassen, öffnet die mittlere Maustaste in einem neuen Tab, genau wie Strg + Linksklick."),
         ("Helles und dunkles Design", "Umschalten unten in der Seitenleiste; ohne Wahl folgt MirrorSync dem Gerät."),
         ("Als App installieren",
          "Im Browser „Zum Startbildschirm hinzufügen“ bzw. „Installieren“ wählen. MirrorSync öffnet sich dann wie eine "
@@ -582,14 +592,16 @@ SECTIONS = [
          "erlaubte IPs und Sprache der Antworten. Der Key `msk_…` wird angezeigt; später nur mit Passwort oder Passkey "
          "erneut. Für wenige Rechte vorher eine eigene Rolle anlegen."),
         ("2. Anfragen senden",
-         "Basis-Adresse `/api/v1`, Anmeldung mit dem Header `Authorization: Bearer msk_…`. Antworten sind JSON, Fehler "
+         "Basis-Adresse `/api/v1`, Anmeldung mit dem Header `Authorization: Bearer msk_…`. `Authorization: msk_…` (ohne "
+         "„Bearer“) und `X-API-Key: msk_…` gehen auch. Antworten sind JSON, Fehler "
          "kommen als `{\"error\": …}` mit Status 400 bis 429. Höchstens 300 Anfragen pro Minute und Key.",
          "curl -H \"Authorization: Bearer msk_…\" {base}/api/v1/status\n"
          "curl -H \"Authorization: Bearer msk_…\" {base}/api/v1/jobs\n"
          "curl -X POST -H \"Authorization: Bearer msk_…\" \"{base}/api/v1/jobs/<id>/run?dry_run=true\""),
         ("Swagger-Dokumentation",
          "Unter `/api/docs` alle Endpunkte zum Ausprobieren (mit GUI-Anmeldung oder „Authorize“ mit Key), die "
-         "Spezifikation unter `/api/v1/openapi.json`. Alles aus der GUI geht auch per API, mit denselben Prüfungen."),
+         "Spezifikation unter `/api/v1/openapi.json`. Fast alles aus der GUI geht auch per API, mit denselben Prüfungen. Die "
+         "wenigen Ausnahmen stehen unter Einstellungen → KI-Programme (MCP)."),
         ("n8n (HTTP Request)",
          "Node **HTTP Request**, Authentication „Generic Credential Type“ → **Header Auth**: Name `Authorization`, Wert "
          "`Bearer msk_…`. URL z. B. `{base}/api/v1/jobs/<id>/run`, Methode POST."),
@@ -602,38 +614,52 @@ SECTIONS = [
          "Sprache der Antworten mit `?lang=de|en|es|fr|it` oder am Key. Geheimnisse (Passwörter, Tokens) lassen sich nur "
          "schreiben, nie lesen. Alles steht im Audit-Log als `API:<Name>`."),
         ("Einstellung finden und Speicherort umbenennen",
-         "`GET /api/v1/settings/search?q=…` (MCP-Tool `find_setting`) sagt, auf welcher Seite eine Einstellung steht, "
+         "`GET /api/v1/settings/search?q=…` (über MCP `find_setting`) sagt, auf welcher Seite eine Einstellung steht, "
          "mit direktem Link. `PATCH /api/v1/remotes/<name>` (`update_remote`) kann mit `new_name` umbenennen, mit "
          "`clear` Optionen entfernen und mit `raw` alle Einträge auf einmal setzen (wie `raw` aus `get_remote`).",
          "curl -s -H \"Authorization: Bearer msk_…\" \"{base}/api/v1/settings/search?q=2fa\""),
     ]),
-    ("mcp", "🤖", "MCP einrichten (Claude, n8n und andere)", "/settings/api", [
-        ("MCP-Server",
-         "Adresse `{base}/mcp` (Streamable HTTP), Anmeldung mit demselben Header wie die API. Der Client sieht nur Tools, "
-         "für die der Key das Recht hat; ein Key mit „Nur lesen“ bekommt keine schreibenden Tools."),
-        ("Claude Desktop, Cursor, VS Code",
-         "In der MCP-Konfiguration des Programms eintragen (der Schlüssel heißt je nach Programm `mcpServers` oder "
-         "`servers`) und das Programm neu starten.",
+    ("mcp", "🤖", "KI-Programme verbinden (MCP)", "/settings/mcp", [
+        ("Verbinden in vier Schritten",
+         "Im KI-Programm die Adresse `{base}/mcp` als eigenen Connector oder MCP-Server eintragen. Es öffnet sich MirrorSync: "
+         "**anmelden** (mit 2FA oder Passkey), **Rolle wählen**, **Erlauben**. Ein Schlüssel ist dafür nicht nötig. Anleitungen für "
+         "Claude, ChatGPT, Gemini und viele andere stehen unter Einstellungen → **KI-Programme (MCP)**. Zum Erlauben braucht "
+         "es das Recht `system.api`."),
+        ("Voraussetzungen",
+         "Programme im Browser erreichen MirrorSync nur über eine öffentliche Adresse mit https (Einstellungen → Anmeldung und "
+         "Sicherheit → Öffentliche Adresse). Sie greifen meist von Servern in den USA zu, Ländersperren und Firewall brauchen dafür eine "
+         "Ausnahme. Nur im Heimnetz erreichbar: Claude Desktop über `mcp-remote` oder ein Programm auf dem eigenen PC."),
+        ("Mit API-Key statt Anmeldung",
+         "Geht weiterhin. Den Key als `Authorization: Bearer msk_…`, `Authorization: msk_…` (ohne „Bearer“) oder `X-API-Key: msk_…` "
+         "mitschicken.",
          "{\n  \"mcpServers\": {\n    \"mirrorsync\": {\n      \"type\": \"http\",\n      \"url\": \"{base}/mcp\",\n"
          "      \"headers\": { \"Authorization\": \"Bearer msk_…\" }\n    }\n  }\n}"),
-        ("Claude Code", "Einmal im Terminal ausführen:",
-         "claude mcp add --transport http mirrorsync {base}/mcp --header \"Authorization: Bearer msk_…\""),
-        ("Programme nur mit lokalen Servern",
-         "Kann ein Programm nur lokale (stdio) MCP-Server, verbindet `mcp-remote` es mit MirrorSync:",
-         "npx mcp-remote {base}/mcp --header \"Authorization: Bearer msk_…\""),
-        ("n8n (KI-Agent)",
-         "Im **AI Agent** als Tool den Node **MCP Client Tool** hinzufügen: Endpoint `{base}/mcp`, Server Transport "
-         "**HTTP Streamable**, Authentication **Header Auth** mit Name `Authorization` und Wert `Bearer msk_…`. Unter "
-         "Tools „All“ oder nur ausgewählte freigeben."),
-        ("Tipp: eigener Key pro Assistent",
-         "Lege für jeden Assistenten einen eigenen Key mit passender Rolle an (z. B. nur ansehen und starten). So lässt "
-         "er sich einzeln sperren, und das Audit-Log zeigt, was er getan hat."),
-        ("Neue Tools in 1.58.0",
-         "`get_run_log_tail` (neue Log-Zeilen live), `compare_runs`, `get_run_report` (PDF), `find_duplicates` und "
-         "`get_duplicates`, `import_ffs` (FreeFileSync), `get_maintenance` und `set_maintenance`, `get_queue`, "
-         "`list_share_links`, `create_share_link` und `delete_share_link`, `get_calendar`, `get_mqtt`, `update_mqtt` und "
-         "`test_mqtt`, `update_run_settings`. Aufgaben haben neu `track_renames`, `min_size`, `max_size`, `extra_dests`, "
-         "`tags`, `priority` und `note`."),
+        ("Verbundene Programme trennen",
+         "Unter Einstellungen → KI-Programme (MCP) stehen alle verbundenen Programme mit Benutzer, Rolle und letzter Nutzung, unter "
+         "**Mein Konto** die eigenen. **Trennen** wirkt sofort. Eine Verbindung endet auch, wenn der Benutzer ein neues Passwort "
+         "bekommt oder deaktiviert wird, und nach 30 Tagen ohne Nutzung. Sie darf nie mehr als ihr Benutzer. API/MCP: "
+         "`list_mcp_connections`, `revoke_mcp_connection`."),
+        ("Wenige Werkzeuge mit Suche",
+         "Statt über 200 einzelner Werkzeuge sieht das Programm fünf: `find_functions` (suchen), `describe_function` (Angaben "
+         "ansehen), `read` (lesen), `plan_change` und `execute_change`. Dazu kommen neun häufige zum Lesen, z. B. `list_jobs` und "
+         "`job_log`. Alle bisherigen Funktionen heißen wie vorher und laufen jetzt darüber."),
+        ("Ändern nur mit Plan und Ja",
+         "`plan_change` zeigt, was passieren würde: vorher, nachher und Warnungen, z. B. wie viele Dateien gelöscht werden. Erst "
+         "`execute_change` führt genau diesen Plan aus. Ein Plan gilt einmal und 30 Minuten, nur für denselben Zugang, und verfällt, "
+         "wenn sich inzwischen etwas geändert hat. Gib `execute_change` im Programm nie dauerhaft frei, sonst entfällt dein Ja. Neuere "
+         "Programme (MCP-Fassung 2026-07-28) lässt MirrorSync zusätzlich selbst nachfragen."),
+        ("Was über MCP nicht geht",
+         "API-Keys und Webhooks anlegen oder ändern, Sicherungen herunterladen oder einspielen und die MCP-Einstellungen sind immer "
+         "gesperrt. Benutzer, Rollen, Gruppen, Zugriff, Sicherheit und eigene Befehle in Aufgaben lassen sich ansehen, aber erst "
+         "ändern, wenn ein Admin den Schalter unter Einstellungen → KI-Programme (MCP) einschaltet. Dort steht auch die ganze Liste "
+         "mit Begründung, für API und MCP. API: `GET /api/v1/mcp/limits`."),
+        ("Feste Abläufe, z. B. in n8n",
+         "Für Abläufe ohne KI ist die REST-API besser, dort gibt es keinen Plan mit Rückfrage. Ein n8n-Ablauf, der bisher `run_job` "
+         "per MCP aufgerufen hat, braucht jetzt `plan_change` und `execute_change` oder einen Aufruf der REST-API.",
+         "curl -X POST -H \"Authorization: Bearer msk_…\" {base}/api/v1/jobs/<id>/run"),
+        ("Tipp: eigener Zugang pro Programm",
+         "Verbinde jedes Programm einzeln und mit passender Rolle (z. B. nur ansehen und starten). So lässt es sich einzeln trennen, "
+         "und das Audit-Log zeigt unter `MCP:<Name>`, was es getan hat."),
     ]),
     ("integr", "🪝", "Webhooks und Bot", "/settings/webhooks", [
         ("Start-Webhooks",

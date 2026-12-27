@@ -41,6 +41,8 @@ if winplat.WINDOWS:   # Windows-Version: Daten unter %LOCALAPPDATA%\MirrorSync, 
     os.environ.setdefault("TZ", "Europe/Berlin")
 import api
 import apigui
+import mcpserver
+import oauth
 import envs
 import audit
 import backup
@@ -187,7 +189,7 @@ app.jinja_env.globals["ICON"] = {k: Markup(v) for k, v in ICONS.items()}
 app.jinja_env.globals["HELP_ANCHOR"] = {"/settings": "#notify", "/settings/general": "#general", "/settings/access": "#access",
                                         "/settings/security": "#security", "/settings/updates": "#maint", "/settings/restart": "#maint",
                                         "/settings/logs": "#maint", "/settings/monitoring": "#monnet", "/settings/network": "#monnet",
-                                        "/settings/api": "#api", "/settings/backup": "#backup", "/users": "#users",
+                                        "/settings/api": "#api", "/settings/mcp": "#mcp", "/settings/backup": "#backup", "/users": "#users",
                                         "/roles": "#users", "/groups": "#users", "/account": "#account", "/users/log": "#users",
                                         "/settings/environments": "#envs", "/environments": "#envs", "/settings/windows": "#windows"}
 # Einstellungen: Leiste links mit Gruppen und Suchindex (nur erlaubte Seiten)
@@ -3694,6 +3696,7 @@ def auth():
         # Interner Aufruf aus der REST-API/MCP (api.gui): dieselbe Seite wie in der GUI, mit den Rechten des Keys.
         # Der Schluessel steht nur im WSGI-Environ und kann nicht per HTTP gesetzt werden.
         g.user, g.role, g.access, g.user_lang, g.api_key = br["user"], br["role"], br["access"], br["lang"], br["key"]
+        g.owner = br.get("owner")
         g.bridge = br
         perm = endpoint_perm()
         if (perm and not g.access.has(perm)) or not scope_ok():
@@ -3717,6 +3720,8 @@ def auth():
         if not store.load():
             return {"error": "MirrorSync ist noch nicht eingerichtet."}, 503
         return api.authenticate()
+    if oauth.is_path(request.path) and request.path != "/oauth/authorize":
+        return None   # OAuth fuer den MCP-Server: Beschreibung, Token, Registrierung (pruefen selbst, seit 1.63.0)
     ca = envs.central_auth()   # Zentrale bedient diese Instanz (Umgebungen, seit 1.60.0)
     if ca is not False:
         if ca is not None:
@@ -4171,6 +4176,8 @@ def _finish_login(name, u, remember, method="Passwort"):
     nxt = session.get("next") or "/"
     session.clear()
     session["user"], session["sv"] = name, u.get("sv", 1)
+    # Wann und wie angemeldet: Zustimmen fuer KI-Programme verlangt eine frische Anmeldung mit zweitem Faktor
+    session["auth_at"], session["auth_strong"] = int(time.time()), "2FA" in method or "Backup-Code" in method or method.startswith("Passkey")
     session.permanent = bool(remember)
     store.update(name, fail_count=0, last_login=time.strftime("%Y-%m-%d %H:%M"), last_ip=ip, last_country=loc["name"],
                  last_flag=loc["flag"])
@@ -4250,7 +4257,8 @@ def login():
                 _account_fail(name)
             _fail()
             err = "Benutzername oder Passwort falsch."
-    return render_template("login.html", mode="login", err=err, user=request.form.get("user", ""), pk_off=bool(_pk_rp()[2]))
+    return render_template("login.html", mode="login", err=err, user=request.form.get("user", ""), pk_off=bool(_pk_rp()[2]),
+                           for_mcp=str(session.get("next") or "").startswith("/oauth/authorize"))
 
 
 _DUMMY_HASH = users.hash_password(secrets.token_hex(8))
@@ -5349,7 +5357,7 @@ def apply_job_form(f, job, old, job_id, jobs, api=False):
         job["extra_flags"] = old.get("extra_flags", "")
     ext_err = apply_extras(f, job, old) or flags_denied(job, old) or apply_encrypt(f, job, old, job_id)
     if not job_id:
-        job["owner"] = g.user
+        job["owner"] = g.get("owner") or g.user
     if job["source"] and not job["selection"] and job["source"] != old.get("source") and g.access.path_ok(job["source"]):
         fs = split_file_source(job["source"])   # Quelle ist eine einzelne Datei -> Elternordner + Auswahl
         if fs:
@@ -5671,7 +5679,7 @@ def duplicate_job_data(job_id, name=None, user=None):
         nm, n = base, 2
         while not name and nm in names:
             nm, n = f"{base} {n}", n + 1
-        new.update(name=nm, enabled=False, owner=user or g.user)
+        new.update(name=nm, enabled=False, owner=user or g.get("owner") or g.user)
         if trigger_of(src) == "live":
             new["enabled"] = False
         nid = uuid.uuid4().hex[:8]
@@ -6443,6 +6451,8 @@ def providers():
                         "common": p["Name"] in order, "oauth": any(o["Name"] == "token" for o in p.get("Options", [])),
                         "options": opts})
         res.sort(key=lambda p: (order.get(p["name"], 999), p["name"]))
+        if rc != 0:
+            return res   # nicht merken: ohne diese Liste waeren Passwoerter nicht als solche erkennbar
         _providers = res
     return _providers
 
@@ -6817,12 +6827,16 @@ def remote_secret_keys(typ):
     return {o["Name"] for o in prov["options"] if o["IsPassword"]} | {"token"}
 
 
+# Geheimnisse, die rclone nicht als Passwort kennzeichnet (z. B. secret_access_key bei S3): nur nach Namen erkennbar
+SECRET_OPT = re.compile(r"(pass(word|wd|phrase|2)?$|secret|token$|credentials|sas_url|private|^key$|_key$|_pem$|api_key|access_key|^headers$)", re.I)
+
+
 def remote_raw_view(name):
     """Alle gespeicherten Eintraege eines Speicherorts als Text, Passwoerter und Tokens durch SECRET_MASK ersetzt."""
     pairs = _conf_pairs(_conf_section(name))
     typ = dict(pairs).get("type", "")
     sec = remote_secret_keys(typ)
-    return "\n".join(f"{k} = {SECRET_MASK if k in sec and v else v}" for k, v in pairs)
+    return "\n".join(f"{k} = {SECRET_MASK if v and (k in sec or SECRET_OPT.search(k)) else v}" for k, v in pairs)
 
 
 def remote_remove_keys(name, keys):
@@ -6861,7 +6875,7 @@ def remote_apply_raw(name, raw):
         sec = remote_secret_keys(d["type"])
         out = []
         for k, v in pairs:
-            if k in sec and v == SECRET_MASK:
+            if v == SECRET_MASK:
                 if k not in old:
                     continue
                 v = old[k]
@@ -8526,7 +8540,7 @@ def account():
                            welcome=session.get("welcome"), force_2fa=needs_2fa(u), must_2fa=must_2fa(u), passkeys_list=u.get("passkeys") or [], pk_problem=pk_problem,
                            pk_rp=rp_id,
                            backup_left=len(u.get("backup_codes") or []),
-                           my_logins=[e for e in login_log.load() if e.get("user") == g.user][:10],
+                           my_apps=oauth.connections(g.user), my_logins=[e for e in login_log.load() if e.get("user") == g.user][:10],
                            ical_url=ical_url(u.get("ical_token")), ical_days=ical_days())
 
 
@@ -10389,7 +10403,11 @@ import features162  # noqa: E402
 features162.register(app, sys.modules[__name__])
 app.jinja_env.globals.update(FAVS=lambda: routes161.favorites() if g.get("user") else [], FAV_ROWS=routes161.fav_rows, BELL_UNREAD=lambda: bell.unread_count(g.user, g.access) if g.get("user") else 0)
 import apiplus  # noqa: E402,F401  (registriert die neuen API-/MCP-Tools vor apigui.register)
+import mcppage  # noqa: E402  (KI-Programme und ihre API-Tools)
 apigui.register(app, sys.modules[__name__])
+oauth.register(app, sys.modules[__name__])
+mcpserver.register(sys.modules[__name__])
+mcppage.register(app, sys.modules[__name__])
 
 
 JSON_TEXT_KEYS = {"error", "msg", "message", "hint", "warning", "note"}

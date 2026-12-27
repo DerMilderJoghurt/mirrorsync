@@ -309,7 +309,7 @@ document.getElementById('dg').innerHTML=D.jobs.length?'<svg viewBox="0 0 '+W+' '
 <div style="flex:1 1 180px"><label for="tlq">Suchen</label><input type="search" name="q" id="tlq" value="{{ q }}"></div><div style="flex:0 0 auto"><button class="btn pri">Filtern</button></div></div></form>
 <div class="card" style="padding:6px 8px">{% if not rows %}<div class="empty">Keine Einträge.</div>{% else %}
 <table><tr><th>Zeit</th><th>Art</th><th>Ereignis</th><th class="hide-sm">Wer</th></tr>{% set ns = namespace(day="") %}
-{% for r in rows %}{% if r.ts[:10] != ns.day %}{% set ns.day = r.ts[:10] %}<tr><td colspan="4" style="background:var(--bd);font-weight:600;padding:4px 10px">{{ r.ts[8:10] }}.{{ r.ts[5:7] }}.{{ r.ts[:4] }}</td></tr>{% endif %}
+{% for r in rows %}{% if r.ts[:10] != ns.day %}{% set ns.day = r.ts[:10] %}<tr class="tsep"><td colspan="4" style="background:var(--bd);font-weight:600;padding:4px 10px">{{ r.ts[8:10] }}.{{ r.ts[5:7] }}.{{ r.ts[:4] }}</td></tr>{% endif %}
 <tr><td style="white-space:nowrap"><small>{{ r.ts[11:16] }}</small></td><td><span class="tag {{ {'ok':'ok','err':'fehler','warn':'gestoppt'}.get(r.level, '') }}">{{ {"run":"Lauf","login":"Anmeldung","change":"Änderung","update":"Update","notice":"Meldung"}[r.kind] }}</span></td>
 <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.text %}<br><small class="mut">{{ r.text }}</small>{% endif %}</td><td class="hide-sm"><small>{{ r.who }}</small></td></tr>{% endfor %}</table>{% endif %}</div>
 <p class="hint">Jede Art nur mit dem passenden Recht: Läufe mit „Logs ansehen“, Anmeldungen mit „Benutzer ansehen“, Änderungen und Updates mit „Audit-Log ansehen“. Höchstens 300 Einträge, neueste zuerst.</p>
@@ -385,7 +385,7 @@ $('tml').onchange=poll;if($('tml').value)poll()})();</script>
 {% block subtitle %}<p>Leere Ordner, abgebrochene Übertragungen und Temp-Dateien finden und nach deiner Freigabe löschen.</p>{% endblock %}
 {% block actions %}<a class="btn" href="/files">Dateien</a>{% endblock %}
 {% block body %}
-<form method="post" action="/files/cleanup/scan" class="card"><h2>1. Suchen</h2><div class="row" style="align-items:flex-end">
+<form method="post" action="/files/cleanup/scan" data-nodirty class="card"><h2>1. Suchen</h2><div class="row" style="align-items:flex-end">
 <div style="flex:1 1 220px"><label for="cl">Speicherort</label><select name="loc" id="cl">{% for l in locations %}<option value="{{ l.id }}" {{ "selected" if l.id == loc }}>{{ l.label }}</option>{% endfor %}</select></div>
 <div style="flex:2 1 300px"><label for="cp">Ordner (leer = ganzer Speicherort)</label><input type="text" name="path" id="cp" value="{{ path }}"></div>
 <div style="flex:0 0 200px"><label for="ca">Mindestalter (Stunden)</label><input type="text" inputmode="numeric" name="min_age_h" id="ca" value="24"></div></div>
@@ -396,13 +396,13 @@ $('tml').onchange=poll;if($('tml').value)poll()})();</script>
 {% if scan.state == "läuft" %}<p>⏳ {{ _("Suche läuft … {0} Einträge geprüft, {1} gefunden.", scan.scanned, scan.found) }}</p><script>setTimeout(()=>location.reload(),2000)</script>
 {% elif scan.state == "fehler" %}<div class="msg err">{{ scan.error }}</div>
 {% elif not scan["items"] %}<div class="empty">✓ Nichts gefunden. Alles sauber.</div>
-{% else %}<form method="post" action="/files/cleanup/apply" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Die ausgewählten Einträge endgültig löschen?') }}"><input type="hidden" name="loc" value="{{ loc }}"><input type="hidden" name="path" value="{{ path }}">
+{% else %}<form method="post" action="/files/cleanup/apply" data-nodirty onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Die ausgewählten Einträge endgültig löschen?') }}"><input type="hidden" name="loc" value="{{ loc }}"><input type="hidden" name="path" value="{{ path }}">
 <p>{{ _("{0} Einträge gefunden ({1}).", scan["items"]|length, scan["items"]|sum(attribute='size')|hbytes) }} <label class="check" style="display:inline-flex;margin-left:12px"><input type="checkbox" onchange="document.querySelectorAll('.clp').forEach(c=>c.checked=this.checked)" checked> alle</label></p>
 <div style="max-height:50vh;overflow:auto"><table><tr><th></th><th>Pfad</th><th>Art</th><th class="hide-sm">Größe</th><th class="hide-sm">Geändert</th></tr>
 {% for x in scan["items"][:3000] %}<tr><td><input type="checkbox" class="clp" name="p" value="{{ x.path }}" checked></td><td><code>{{ x.path }}</code></td><td><small>{{ {"empty":"leerer Ordner","partial":"abgebrochen","temp":"Temp-Datei"}[x.kind] }}</small></td><td class="hide-sm"><small>{{ x.size|hbytes if x.size else "" }}</small></td><td class="hide-sm"><small>{{ x.mtime|replace("T", " ") }}</small></td></tr>{% endfor %}</table></div>
 {% if scan["items"]|length > 3000 %}<p class="hint">{{ _("Gezeigt werden die ersten 3000 von {0}.", scan["items"]|length) }}</p>{% endif %}
 <p><button class="btn del">Ausgewählte löschen</button></p></form>{% endif %}</div>{% endif %}
-{% if logs %}<form method="post" action="/files/cleanup/logs" class="card" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Alte Lauf-Logs endgültig löschen?') }}"><h2>Alte Logs von MirrorSync</h2>
+{% if logs %}<form method="post" action="/files/cleanup/logs" data-nodirty class="card" onsubmit="return confirm(this.dataset.q)" data-q="{{ _('Alte Lauf-Logs endgültig löschen?') }}"><h2>Alte Logs von MirrorSync</h2>
 <p>{{ _("{0} Lauf-Logs älter als {1} Tage ({2}).", logs.count, logs.days, logs.bytes|hbytes) }}</p>
 <div class="row" style="align-items:flex-end"><div style="flex:0 0 200px"><label for="ld">Älter als (Tage)</label><input type="text" inputmode="numeric" name="days" id="ld" value="{{ days }}" onchange="location.href='?days='+this.value"></div><div><button class="btn del" {{ "disabled" if not logs.count }}>Löschen</button></div></div></form>{% endif %}
 {% endblock %}""",

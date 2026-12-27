@@ -4,7 +4,7 @@ TEMPLATES = {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}MirrorSync{% endblock %} · MirrorSync</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#4f46e5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 {% if auto_refresh %}<script>/* Seite alle 3 s neu laden, aber nicht, solange das Aufträge-Fenster, ein Menü oder ein Dialog offen ist oder Text markiert wird */
-setInterval(()=>{const tp=document.getElementById('taskpop');if((tp&&!tp.hidden)||document.querySelector('details[open].pausemenu,dialog[open],.fmmenu[open]')||String(window.getSelection&&getSelection())!==''||document.hidden)return;location.reload()},3000);</script>{% endif %}
+setInterval(()=>{const tp=document.getElementById('taskpop');if((tp&&!tp.hidden)||document.querySelector('details[open].pausemenu,dialog[open],.fmmenu[open]')||String(window.getSelection&&getSelection())!==''||document.hidden||(window.msDirty&&msDirty())||Date.now()-(window.msTyped||0)<8000)return;location.reload()},3000);</script>{% endif %}
 <script>try{const t=localStorage.getItem('ms-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 :root{--bg:#f6f7f9;--side:#ffffff;--card:#ffffff;--card2:#f9fafb;--fg:#0f172a;--mut:#64748b;--bd:#e5e7eb;--bd2:#d1d5db;
@@ -328,6 +328,7 @@ function toggleTheme(){const r=document.documentElement;const dark=r.dataset.the
 r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('ms-theme',r.dataset.theme)}catch(e){}}
 if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}
 </script>
+{% include "ui.html" %}
 {% set wn = WHATS_NEW() %}{% if wn %}<dialog id="whatsnew" class="wndlg"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">🎉 {{ _("Neu in MirrorSync v{0}", VERSION) }}</h3><button type="button" class="btn sm" onclick="msSeen()">Schließen</button></div>
 <div class="clbody" style="overflow:auto;max-height:62vh;margin-top:8px">{% for e in wn %}{% if wn|length > 1 %}<h3 style="margin:14px 0 2px">v{{ e.version }} <small class="mut">{{ e.date }}</small></h3>{% endif %}{{ e.html }}{% endfor %}</div>
 <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><a class="btn" href="/changelog" onclick="msSeen(true)">Alle Versionshinweise</a><button type="button" class="btn pri" onclick="msSeen()">Verstanden</button></div></dialog>
@@ -435,7 +436,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventLis
 <aside class="fbpanel" id="fbpanel" aria-hidden="true">
 <div class="fbtop"><b id="fbtitle">Durchsuchen</b><span style="flex:1"></span><input type="text" id="fbq" placeholder="Im Ordner suchen" autocomplete="off"><button type="button" class="btn sm" onclick="FB.path!==null&&fbLoad(FB.path)" title="Neu laden">↻</button><button type="button" class="btn sm" onclick="closeFB()" title="Schließen (Esc)">✕</button></div>
 <div class="fbcrumbs" id="fbcrumbs"></div><div id="fbmsg"></div>
-<div class="fbtable"><table id="fbt"><thead id="fbhead"><tr><th data-k="name">Name</th><th data-k="size" class="num hide-sm">Größe</th><th data-k="mod" class="hide-sm">Geändert</th></tr></thead><tbody id="fbbody"></tbody></table></div>
+<div class="fbtable"><table id="fbt" data-nofilter="1"><thead id="fbhead"><tr><th data-k="name">Name</th><th data-k="size" class="num hide-sm">Größe</th><th data-k="mod" class="hide-sm">Geändert</th></tr></thead><tbody id="fbbody"></tbody></table></div>
 <div class="fbfoot" id="fbfoot"><span class="hint" id="fbsum"></span><span style="flex:1"></span><button type="button" class="btn pri fbuse" onclick="fbUse()">Übernehmen</button></div>
 </aside><div class="fbshade" onclick="closeFB()"></div>
 {% if not job_id and job_templates %}<div class="card" style="padding:10px 14px"><form method="get" action="/job/new" class="row" style="align-items:flex-end;margin:0"><div style="flex:1 1 300px"><label for="tplsel">📋 Mit einer Vorlage beginnen</label><select name="tpl" id="tplsel" onchange="this.form.submit()"><option value="">– ohne Vorlage –</option>{% for t in job_templates %}<option value="{{ t.id }}" {{ "selected" if request.args.get("tpl") == t.id }}>{{ t.name }}{{ " (eingebaut)" if t.builtin }}</option>{% endfor %}</select></div><div style="flex:0 0 auto"><a class="btn sm" href="/templates/jobs">Vorlagen verwalten</a></div></form>{% if tpl_name %}<div class="hint">{{ _("Vorlage „{0}“ übernommen. Quelle und Ziel trägst du selbst ein.", tpl_name) }}</div>{% endif %}</div>{% endif %}
@@ -1371,8 +1372,8 @@ f.addEventListener('submit',async e=>{const sub=e.submitter;if(pass||(sub&&sub.h
 <p class="hint" style="margin-top:-6px">Klick auf einen Lauf zeigt sein vollständiges Log. Aufbewahrt werden die letzten {{ keep_runs }} Läufe{% if keep_days %}, höchstens {{ keep_days }} Tage{% endif %}{% if can("system.settings") %} (<a href="/settings/logs">ändern</a>){% endif %}.</p>
 {% if job.history|length > 1 %}<form method="get" action="/job/{{ job_id }}/compare" id="cmpform" style="margin:0 0 8px"><button class="btn sm" id="cmpbtn" disabled title="Zwei Läufe ankreuzen">⇆ <span>Zwei Läufe vergleichen</span></button> <small class="mut">Zwei Läufe ankreuzen, um zu sehen, was sich geändert hat.</small></form>{% endif %}
 {% if job.history or running %}<table><tr>{% if job.history|length > 1 %}<th style="width:26px"></th>{% endif %}<th>Start</th><th class="hide-sm">Dauer</th><th>Status</th><th title="kopiert">Kopiert</th><th title="gelöscht">Gelöscht</th><th>Fehler</th><th class="hide-sm">Gestartet von</th><th></th></tr>
-{% if running and current %}<tr class="click" onclick="location='/job/{{ job_id }}/run/{{ current }}'">{% if job.history|length > 1 %}<td></td>{% endif %}<td>jetzt</td><td class="hide-sm">–</td><td><span class="tag laeuft">läuft</span></td><td>–</td><td>–</td><td>–</td><td class="hide-sm">–</td><td style="white-space:nowrap"><a class="btn sm" href="/job/{{ job_id }}/run/{{ current }}">Log</a>{% if can("jobs.logs") %} <a class="btn sm" href="/job/{{ job_id }}/live" onclick="event.stopPropagation()" title="Live-Grafik: Tempo, Fortschritt und Restzeit">📈 Live</a>{% endif %}</td></tr>{% endif %}
-{% for h in job.history %}{% set ok = has_file.get(h.run) %}<tr {% if ok %}class="click" onclick="location='/job/{{ job_id }}/run/{{ h.run }}'"{% endif %}>
+{% if running and current %}<tr class="click" data-href="/job/{{ job_id }}/run/{{ current }}">{% if job.history|length > 1 %}<td></td>{% endif %}<td>jetzt</td><td class="hide-sm">–</td><td><span class="tag laeuft">läuft</span></td><td>–</td><td>–</td><td>–</td><td class="hide-sm">–</td><td style="white-space:nowrap"><a class="btn sm" href="/job/{{ job_id }}/run/{{ current }}">Log</a>{% if can("jobs.logs") %} <a class="btn sm" href="/job/{{ job_id }}/live" onclick="event.stopPropagation()" title="Live-Grafik: Tempo, Fortschritt und Restzeit">📈 Live</a>{% endif %}</td></tr>{% endif %}
+{% for h in job.history %}{% set ok = has_file.get(h.run) %}<tr {% if ok %}class="click" data-href="/job/{{ job_id }}/run/{{ h.run }}"{% endif %}>
 {% if job.history|length > 1 %}<td onclick="event.stopPropagation()">{% if ok and h.mode != "verify" %}<input type="checkbox" class="cmpbox" value="{{ h.run }}" aria-label="Zum Vergleich auswählen">{% endif %}</td>{% endif %}
 <td>{{ h.start }}</td><td class="hide-sm">{{ h.duration }} s</td>
 <td><span class="tag {{ h.status }}">{{ STATUS.get(h.status, h.status) }}</span>{% if h.dry_run %} <small>Testlauf</small>{% endif %}{% if h.mode == "verify" and h.restore_only %} <small>nur Wiederherstellungs-Test</small>{% elif h.mode == "verify" %} <small>nur Prüflauf</small>{% endif %}{% if h.retry %} <small class="mut">↻ Versuch {{ h.retry }}</small>{% endif %}
@@ -1408,7 +1409,7 @@ f.onsubmit=e=>{const on=boxes.filter(x=>x.checked).map(x=>x.value).sort();if(on.
 {% if r.oauth %}<form class="inline" method="post" action="/remotes/{{ r.name }}/auth"><button class="btn sm {{ 'pri' if r.no_token }}">Anmelden</button></form>{% endif %}
 <a class="btn sm" href="/remotes/{{ r.name }}/edit">Bearbeiten</a>{% endif %}{% if can("remotes.create") %}
 <details class="pausemenu"><summary class="btn sm" title="Kopie mit denselben Zugangsdaten anlegen">⧉ Duplizieren</summary><div class="pmenu">
-<b><span>Kopie von</span> {{ r.name }}</b><form method="post" action="/remotes/{{ r.name }}/duplicate" style="display:flex;gap:6px;margin-top:6px"><input type="text" name="new_name" value="{{ r.name }}-kopie" required pattern="[A-Za-z0-9_\-]+" style="height:30px;width:170px" aria-label="Neuer Name"><button class="btn sm pri">Anlegen</button></form>
+<b><span>Kopie von</span> {{ r.name }}</b><form method="post" action="/remotes/{{ r.name }}/duplicate" data-nodirty style="display:flex;gap:6px;margin-top:6px"><input type="text" name="new_name" value="{{ r.name }}-kopie" required pattern="[A-Za-z0-9_\-]+" style="height:30px;width:170px" aria-label="Neuer Name"><button class="btn sm pri">Anlegen</button></form>
 <div class="hint">Name nur aus Buchstaben, Ziffern, - und _. Passwort und Anmeldung werden mitkopiert.</div></div></details>{% endif %}{% if can("remotes.delete") %}
 <form class="inline" method="post" action="/remotes/{{ r.name }}/delete" onsubmit="return confirm('Speicherort {{ r.name }} entfernen?')"><button class="btn sm del">Entfernen</button></form>{% endif %}</td></tr>
 {% endfor %}</table>{% else %}<div class="empty">Noch keine Speicherorte angelegt.</div>{% endif %}
@@ -1655,7 +1656,7 @@ class Pane{
         DRAG={pane:this,loc:this.loc,path:this.path,names};ev.dataTransfer.setData('application/x-mirrorsync',names.join('\n'));ev.dataTransfer.effectAllowed='copyMove';});
         tr.addEventListener('dragend',()=>setTimeout(()=>{DRAG=null},0));}
       tr.querySelector('input').onchange=ev=>{ev.target.checked?this.sel.add(e.name):this.sel.delete(e.name);tr.classList.toggle('sel',ev.target.checked);this.tools()};
-      tr.querySelector('.nm').onclick=ev=>e.dir?this.open(this.loc,joinp(this.path,e.name)):(THUMBS&&IMG_EXT.test(e.name)?this.viewImg(e):this.edit(e));
+      const nm=tr.querySelector('.nm');if(e.dir)nm.dataset.mid='1';nm.onclick=ev=>e.dir&&(ev.ctrlKey||ev.metaKey)?window.open('/files?a='+encodeURIComponent(this.loc)+'&ap='+encodeURIComponent(joinp(this.path,e.name)),'_blank','noopener'):e.dir?this.open(this.loc,joinp(this.path,e.name)):(THUMBS&&IMG_EXT.test(e.name)?this.viewImg(e):this.edit(e));
       const shb=tr.querySelector('.sh');if(shb)shb.onclick=()=>{tr.querySelector('details').open=false;shareDlg(this.loc,joinp(this.path,e.name))};
       tr.querySelector('.inf').onclick=()=>this.info(e);
       const ed=tr.querySelector('.ed');if(ed)ed.onclick=()=>this.edit(e);
@@ -2208,6 +2209,7 @@ code{font-family:ui-monospace,monospace;font-size:12px;background:var(--card2);b
 <label for="lng">Sprache</label><select id="lng" name="language" onchange="location.href=location.pathname+'?lang='+this.value" style="width:100%;height:38px;padding:0 8px;border:1px solid var(--bd2);border-radius:8px;background:var(--card2);color:var(--fg);font:inherit">{% for c, n in LANGS() %}<option value="{{ c }}" {{ "selected" if c == lang_code() }}>{{ n }}</option>{% endfor %}</select>
 <p class="sub" style="margin:6px 0 0;font-size:12.5px">Standard für neue Benutzer, die Anmeldeseite, Benachrichtigungen und die API. Jeder Benutzer kann seine Sprache unter „Mein Konto“ ändern.</p>
 {% elif mode == "2fa" %}<p class="sub">Zwei-Faktor-Anmeldung für <b>{{ user }}</b></p>
+{% elif for_mcp %}<p class="sub">Ein KI-Programm möchte sich mit MirrorSync verbinden. Melde dich an, danach entscheidest du, was es darf.</p>
 {% else %}<p class="sub">Bitte melde dich an.</p>{% endif %}
 {% if err %}<div class="err">{{ err }}</div>{% endif %}
 {% if mode == "2fa" %}
@@ -2288,7 +2290,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('.setres a');if(a
 <table><tr><th>Exportiert</th><td>{{ m.created }}{% if m.note %} · {{ m.note }}{% endif %}{% if preview.enc %} · verschlüsselt{% endif %}</td></tr>
 <tr><th>Version</th><td>MirrorSync {{ m.version }} (Datenformat {{ m.schema }}) · hier läuft {{ VERSION }}</td></tr></table>
 {% for n in preview.notes %}<div class="msg {{ 'info' if preview.ok else 'err' }}" style="margin:10px 0 0">{{ n }}</div>{% endfor %}
-{% if preview.ok %}<form method="post" action="/settings/backup/apply" style="margin-top:14px"><input type="hidden" name="parts_form" value="1">
+{% if preview.ok %}<form method="post" action="/settings/backup/apply" data-nodirty style="margin-top:14px"><input type="hidden" name="parts_form" value="1">
 <h3>Was soll übernommen werden?</h3>
 <div class="partbtns" style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button type="button" class="btn sm" onclick="partsAll(this,true)">Alle anhaken</button><button type="button" class="btn sm" onclick="partsAll(this,false)">Keine</button></div>
 <table class="parts"><tr><th></th><th>Bereich</th><th class="num">in der Datei</th><th class="num">jetzt</th></tr>
@@ -2306,7 +2308,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('.setres a');if(a
 <div class="card"><h2 id="export">Exportieren</h2>
 <p class="mut" style="margin-top:0">Lädt den Stand als ZIP herunter. Hake an, was hinein soll: alles für eine komplette Sicherung oder nur einzelne Bereiche, z. B. Aufgaben und Speicherorte für eine zweite Instanz.</p>
 <div class="msg err" style="margin:0 0 12px">⚠️ <b>Die Datei enthält Geheimnisse:</b> Zugangsdaten aller Speicherorte, Passwort-Hashes, 2FA-Schlüssel, Passkeys, Tokens und Webhook-Adressen. Wer sie hat, kann sich Zugang zu deinen Servern verschaffen. Am besten mit Passwort verschlüsseln und sicher aufbewahren.</div>
-<form method="post" action="/settings/backup/export"><input type="hidden" name="parts_form" value="1">
+<form method="post" action="/settings/backup/export" data-nodirty><input type="hidden" name="parts_form" value="1">
 <div class="partbtns" style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button type="button" class="btn sm" onclick="partsAll(this,true)">Alle anhaken</button><button type="button" class="btn sm" onclick="partsAll(this,false)">Keine</button></div>
 <div class="partgrid">{% for k, label, kind, what in parts %}<label class="check" style="margin:0"><input type="checkbox" name="part_{{ k }}" {{ "checked" if k not in parts_off }}> <span>{{ label }} <small class="mut">({{ now.get(k, 0) }})</small></span></label>{% endfor %}</div>
 <script>function partsAll(b,on){b.closest('form').querySelectorAll('input[name^="part_"],input[name^="ab_part_"]').forEach(function(c){if(!c.disabled)c.checked=on})}</script>
@@ -2390,7 +2392,8 @@ document.addEventListener('click',e=>{const a=e.target.closest('.setres a');if(a
 <div class="card"><h2 id="apimcp">API und MCP</h2>
 <p class="mut" style="margin-top:0">Mit einem API-Key steuern n8n, Home Assistant, Skripte oder KI-Assistenten (MCP) MirrorSync. Jeder Key hat eine Rolle und damit genau deren Rechte und Beschränkungen auf Aufgaben und Speicherorte. Es gelten dieselben IP-Sperren wie in der GUI, höchstens 300 Anfragen pro Minute.</p>
 <table><tr><th>REST-API</th><td><code>{{ base }}/api/v1</code> · <a href="/api/docs" target="_blank" rel="noopener">Swagger-Dokumentation</a> · <a href="/api/v1/openapi.json" target="_blank" rel="noopener">openapi.json</a></td></tr>
-<tr><th>MCP-Server</th><td><code>{{ base }}/mcp</code> (Streamable HTTP, Header <code>Authorization: Bearer &lt;Key&gt;</code>)</td></tr></table></div>
+<tr><th>MCP-Server</th><td><code>{{ base }}/mcp</code> · <a href="/settings/mcp">KI-Programme verbinden, Anleitungen und Liste, was nicht geht</a></td></tr></table>
+<p class="hint" style="margin-bottom:0">Den Key als <code>Authorization: Bearer msk_…</code>, <code>Authorization: msk_…</code> oder <code>X-API-Key: msk_…</code> mitschicken.</p></div>
 
 <div class="card"><h2 id="keys">API-Keys</h2>
 {% if rows %}<table><tr><th>Name</th><th>Rolle</th><th class="hide-sm">Gültig bis / IP</th><th class="hide-sm">Zuletzt benutzt</th><th style="text-align:right">Aktionen</th></tr>
@@ -2518,7 +2521,7 @@ window.ui=SwaggerUIBundle({url:'/api/v1/openapi.json',dom_id:'#ui',deepLinking:t
 <div style="flex:0 0 auto"><input type="hidden" name="any" value="1"><button class="btn pri">Suchen</button></div></form>
 <p class="hint">{{ _("{0} Stände vorhanden.", data.stamps|length) }} Jeder Stand enthält die Dateien, die bei einem Lauf zu diesem Zeitpunkt gelöscht oder überschrieben wurden, in ihrer alten Fassung. Suche ohne Stand durchsucht alle (kann bei vielen Ständen dauern).</p>
 </div>
-{% if data.files %}<form method="post" action="/job/{{ job_id }}/versions/restore" class="card">
+{% if data.files %}<form method="post" action="/job/{{ job_id }}/versions/restore" class="card" data-nodirty>
 <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="stamp" value="{{ stamp }}"><input type="hidden" name="side" value="{{ side }}">
 <div class="card-head"><h2>{{ _("{0} Dateien", data.files|length) }}{% if data.truncated %} <small class="mut">(gekürzt, bitte genauer suchen)</small>{% endif %}</h2>
 <label class="check" style="margin:0"><input type="checkbox" onclick="document.querySelectorAll('.vsel').forEach(c=>c.checked=this.checked)"> alle auswählen</label></div>
@@ -2550,7 +2553,7 @@ window.ui=SwaggerUIBundle({url:'/api/v1/openapi.json',dom_id:'#ui',deepLinking:t
 <p class="fbcrumbs"><a href="?side={{ side }}">{{ "Seite A" if side == "source" and job.direction == "bisync" else ("Quelle" if side == "source" else ("Seite B" if job.direction == "bisync" else "Ziel")) }}</a>{% set acc = namespace(p="") %}{% for part in (u.sub or "").strip("/").split("/") if part %}{% set acc.p = (acc.p ~ "/" ~ part).lstrip("/") %}<span class="sep">/</span><a href="?side={{ side }}&path={{ acc.p|urlencode }}">{{ part }}</a>{% endfor %}
  <small class="mut">· {{ u.dir_bytes|hbytes }}, {{ u.dir_files }} Dateien</small></p>
 {% if u.children %}<table><tr><th>Ordner</th><th style="width:40%">Anteil</th><th class="num">Größe</th><th class="num hide-sm">Dateien</th></tr>
-{% for c in u.children %}{% set pct = (c.bytes * 100 / u.dir_bytes) if u.dir_bytes else 0 %}<tr class="click" onclick="location='?side={{ side }}&path={{ c.path|urlencode }}'"><td><a href="?side={{ side }}&path={{ c.path|urlencode }}">📁 {{ c.name }}</a></td>
+{% for c in u.children %}{% set pct = (c.bytes * 100 / u.dir_bytes) if u.dir_bytes else 0 %}<tr class="click" data-href="?side={{ side }}&path={{ c.path|urlencode }}"><td><a href="?side={{ side }}&path={{ c.path|urlencode }}">📁 {{ c.name }}</a></td>
 <td><div class="fm-bar" style="width:100%"><i style="width:{{ pct|round(1) }}%;background:var(--acc)"></i></div><small class="mut">{{ pct|round(1) }} %</small></td>
 <td class="num">{{ c.bytes|hbytes }}</td><td class="num hide-sm">{{ c.files }}</td></tr>{% endfor %}</table>{% else %}<p class="mut">Keine Unterordner.</p>{% endif %}
 {% if u.top_files %}<h3 style="margin-top:18px">Größte Dateien{% if u.sub %} in diesem Ordner{% endif %}</h3><table><tr><th>Datei</th><th class="num">Größe</th></tr>
@@ -3095,6 +3098,11 @@ async function pkAdd(){const m=document.getElementById('pkmsg');m.className='hin
 <div class="hint">Wer diese Adresse kennt, sieht die Namen und Zeitpläne deiner Aufgaben. Bei Bedarf erneuern, dann gilt die alte nicht mehr.</div>
 <p><form class="inline" method="post" action="/account/ical"><button class="btn">Neue Adresse erzeugen</button></form> <form class="inline" method="post" action="/account/ical"><input type="hidden" name="action" value="delete"><button class="btn del">Abo löschen</button></form> <a class="btn" href="/schedules/calendar.ics">↓ .ics herunterladen</a></p>
 {% else %}<p><form class="inline" method="post" action="/account/ical"><button class="btn pri">Abo-Adresse erstellen</button></form> <a class="btn" href="/schedules/calendar.ics">↓ .ics einmalig herunterladen</a></p>{% endif %}</div>{% endif %}
+{% if not welcome and my_apps %}<div class="card"><h2 id="apps">🧠 Verbundene KI-Programme</h2>
+<p class="mut" style="margin-top:0">Diese Programme dürfen in deinem Namen auf MirrorSync zugreifen. Kennst du eines nicht, trenne es.</p>
+<table><tr><th>Name</th><th>Rolle</th><th class="hide-sm">Verbunden seit</th><th class="hide-sm">Zuletzt benutzt</th><th style="text-align:right">Aktionen</th></tr>
+{% for c in my_apps %}<tr><td><b>{{ c.name }}</b><br><small class="mut">{{ c.host }}</small></td><td>{{ c.role_name }}</td><td class="hide-sm"><small>{{ c.created }}</small></td><td class="hide-sm"><small>{{ c.last_used or "noch nie" }}</small></td>
+<td style="text-align:right"><form class="inline" method="post" action="/account/apps/{{ c.id }}/revoke" data-q="{{ _('„{0}“ trennen? Das Programm verliert sofort den Zugriff.', c.name) }}" onsubmit="return confirm(this.dataset.q)"><button class="btn sm del">Trennen</button></form></td></tr>{% endfor %}</table></div>{% endif %}
 {% if not welcome %}<form method="post" class="card"><h2 id="password">Passwort ändern</h2><input type="hidden" name="action" value="password">
 <label>Aktuelles Passwort</label><input type="password" name="old" autocomplete="current-password" required>
 <div class="row"><div><label>Neues Passwort</label><input type="password" name="password" autocomplete="new-password" required></div>
@@ -3488,7 +3496,7 @@ scope();
 <div class="row"><div><label>Audit-Log: so viele Tage behalten</label><input type="text" inputmode="numeric" name="audit_keep_days" value="{{ s.audit_keep_days }}"><div class="hint">0 = unbegrenzt (höchstens die neuesten 20 000 Einträge).</div></div><div></div></div>
 <p class="hint">Belegt zurzeit: {{ "%.1f"|format(usage / 1048576) }} MB in <code>/logs</code>.</p>
 <p><button class="btn pri">Speichern</button></p></div></form>
-<form method="post" id="purge"><input type="hidden" name="section" value="purge"><div class="card"><h2>Alte Logs löschen</h2>
+<form method="post" id="purge" data-nodirty><input type="hidden" name="section" value="purge"><div class="card"><h2>Alte Logs löschen</h2>
 <p class="mut" style="margin-top:-4px">Einmalig: Alle Läufe, die vor dem gewählten Datum gestartet sind, werden mit ihrem Log gelöscht. Laufende Aufgaben bleiben unberührt. Die Aufbewahrung oben ändert sich dadurch nicht.</p>
 <div class="row"><div style="flex:0 0 260px"><label>Läufe löschen, die gestartet sind vor dem</label><input type="date" name="purge_before" value="{{ purge.before if purge else '' }}" required></div></div>
 <p style="margin-top:12px"><button class="btn" name="purge_action" value="preview">Anzahl anzeigen</button>{% if purge and purge.runs %} <button class="btn del" name="purge_action" value="delete" onclick="return confirm('Die angezeigten Läufe und ihre Logs endgültig löschen? Das lässt sich nicht rückgängig machen.')">Jetzt endgültig löschen</button>{% endif %}</p></div></form>
@@ -3603,7 +3611,7 @@ const f=document.getElementById('bw_json').form;f.addEventListener('submit',()=>
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Anmeldeverlauf{% if who %} von {{ who }}{% endif %}</h2><a class="btn" href="/users">Zurück</a></div>
 <div class="chips" style="margin-top:12px">{% for k, label in [("all","Alle"),("new","Unbestätigt"),("fail","Fehlgeschlagen"),("ok","Erfolgreich")] %}<a class="chip {{ 'active' if flt == k }}" href="?f={{ k }}{% if who %}&u={{ who|urlencode }}{% endif %}">{{ label }}{% if k == "new" and unacked %} <b>{{ unacked }}</b>{% endif %}</a>{% endfor %}{% if who %}<a class="chip" href="?f={{ flt }}">alle Benutzer</a>{% endif %}</div>
 {% set manage = can("users.manage") %}
-<form method="post" action="/users/log/action" id="lf"><input type="hidden" name="back" value="{{ request.full_path }}">
+<form method="post" action="/users/log/action" id="lf" data-nodirty><input type="hidden" name="back" value="{{ request.full_path }}">
 {% if manage %}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
 <button class="btn sm" name="action" value="ack" onclick="this.form.all.value='0'">✓ Ausgewählte bestätigen</button>
 <button class="btn sm del" name="action" value="delete" onclick="this.form.all.value='0';return confirm('Ausgewählte Einträge löschen?')">Ausgewählte löschen</button>
@@ -3841,7 +3849,7 @@ function calRender(){const box=$('calbox');if(!box)return;const comp=$('calcompa
   const slot={};evs.sort((a,b)=>a.min-b.min).forEach(e=>{const col=box.querySelector('.col[data-d="'+e.d+'"]');const k=e.d+':'+Math.floor(e.min/30);const n=slot[k]=(slot[k]||0)+1;
     const el=document.createElement('div');el.className='ev'+(e.j.enabled?'':' off');el.style.top=((e.min-h0*60)/60*PX+(n-1)*19)+'px';
     el.title=e.j.name+' · '+e.t+(e.j.enabled?'':' · Zeitplan aus')+(E?' · ziehen zum Verschieben':'');el.innerHTML='<b>'+esc(e.t)+'</b> '+esc(e.j.name);
-    el.onclick=()=>{if(!CALDRAG)location.href='/job/'+e.j.id};
+    el.dataset.href='/job/'+e.j.id;
     if(E){el.draggable=true;el.addEventListener('dragstart',ev=>{CALDRAG=e;el.classList.add('dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',e.j.id)});
       el.addEventListener('dragend',()=>{el.classList.remove('dragging');setTimeout(()=>CALDRAG=null,50);box.querySelectorAll('.calghost').forEach(x=>x.remove());box.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'))})}
     col.append(el)});
@@ -3866,7 +3874,7 @@ render();
 {% if x.error %}<p class="fehler"><span>Fehler in dieser Kachel:</span> {{ x.error }}</p>
 {% elif x.view == "number" %}<div class="dnums">{% for n in x.numbers %}<a {% if n.link %}href="{{ n.link }}"{% endif %}><b class="{{ n.cls }}">{{ n.value }}</b><span>{{ n.label }}</span></a>{% endfor %}</div>
 {% elif x.view == "list" %}{% if x.rows %}<table>{% if x.cols|selectattr('label')|list %}<tr>{% for c in x.cols %}<th class="{{ 'num' if c.key in ('copied','deleted','errors') }}">{{ c.label }}</th>{% endfor %}</tr>{% endif %}
-{% for r in x.rows %}<tr {% if r.link %}class="click" onclick="location='{{ r.link }}'"{% endif %}>{% for c in x.cols %}{% set v = r.get(c.key) %}<td class="{{ 'num' if c.key in ('copied','deleted','errors') }}{{ ' mut' if c.key in ('started','start','last_run','at','time','ts') }}">{% if c.key == "status_text" %}<span class="tag {{ r.status }}">{{ v }}</span>{% elif c.key in ("name", "label") %}<b>{{ v }}</b>{% else %}{{ "–" if v is none or v == "" else v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</table>{% if x.total > x.rows|length %}<p class="mut" style="margin:6px 0 0"><small><span>weitere Einträge:</span> {{ x.total - x.rows|length }}</small></p>{% endif %}
+{% for r in x.rows %}<tr {% if r.link %}class="click" data-href="{{ r.link }}"{% endif %}>{% for c in x.cols %}{% set v = r.get(c.key) %}<td class="{{ 'num' if c.key in ('copied','deleted','errors') }}{{ ' mut' if c.key in ('started','start','last_run','at','time','ts') }}">{% if c.key == "status_text" %}<span class="tag {{ r.status }}">{{ v }}</span>{% elif c.key in ("name", "label") %}<b>{{ v }}</b>{% else %}{{ "–" if v is none or v == "" else v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</table>{% if x.total > x.rows|length %}<p class="mut" style="margin:6px 0 0"><small><span>weitere Einträge:</span> {{ x.total - x.rows|length }}</small></p>{% endif %}
 {% else %}<p class="mut">Keine Einträge.</p>{% endif %}
 {% elif x.view == "bar" %}{% if x.bars %}{% for b in x.bars %}<div class="dbarrow"><span class="dbl">{% if b.link %}<a href="{{ b.link }}">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span><span class="dbt"><i class="{{ b.cls }}" style="width:{{ [100, (100 * b.value / (b.max or 1))|round|int]|min }}%"></i></span><span class="dbv">{{ b.text }}</span></div>{% endfor %}
 {% else %}<p class="mut">Keine Einträge.</p>{% endif %}
@@ -4241,7 +4249,7 @@ table.cmpt td,table.cmpt th{text-align:right}table.cmpt td:first-child,table.cmp
 <p class="hint" style="margin-top:0">Sucht in {{ "der Quelle" if side == "source" else "dem Ziel" }} nach Dateien mit gleichem Inhalt und zeigt, wie viel Platz sich sparen ließe. Es wird nichts gelöscht. Es gelten die Filter der Aufgabe.</p>
 {% if d.state == "läuft" %}<div class="msg info">⏳ {% if d.phase == "hash" %}{{ _("Prüfsummen von {0} Kandidaten werden berechnet ({1}) …", d.candidates, (d.candidate_bytes or 0)|hbytes) }}{% else %}{{ _("Suche läuft, {0} Dateien gelesen …", d.files) }}{% endif %}
 <form class="inline" method="post"><input type="hidden" name="side" value="{{ side }}"><input type="hidden" name="action" value="stop"><button class="btn sm">Abbrechen</button></form></div>
-{% else %}<form method="post" class="row" style="align-items:flex-end"><input type="hidden" name="side" value="{{ side }}">
+{% else %}<form method="post" class="row" data-nodirty style="align-items:flex-end"><input type="hidden" name="side" value="{{ side }}">
 <div style="flex:1 1 300px"><label for="dmode">Gleich heißt</label><select name="mode" id="dmode">
 <option value="hash" {{ "selected" if d.mode in (none, "hash") }}>gleicher Inhalt (Prüfsumme, sicher)</option>
 <option value="name" {{ "selected" if d.mode == "name" }}>gleicher Name und gleiche Größe (schnell)</option>
@@ -4278,3 +4286,5 @@ from templates1614 import NEW as _N1614  # noqa: E402
 TEMPLATES.update(_N1614)
 from templates162 import NEW as _N162  # noqa: E402
 TEMPLATES.update(_N162)
+from templates163 import NEW as _N163  # noqa: E402
+TEMPLATES.update(_N163)
